@@ -50,9 +50,9 @@ namespace EVALUATORS {
               h.hand_rank_low = EVALUATORS::A5Lowball::ComputeRankingA5Lowball(cs, n, qualifier_rank_low);
 
             if(community_cards != nullptr)
-              h.hand_rank_high = EVALUATORS::HighPoker::ComputeRankingHigh(cs, n + ncommunity_cards, true, true);
+              h.hand_rank_high = EVALUATORS::HighPoker::FastRankingHigh(cs, n + ncommunity_cards, true);
             else
-              h.hand_rank_high = EVALUATORS::HighPoker::ComputeRankingHigh(cs, n, true, true);
+              h.hand_rank_high = EVALUATORS::HighPoker::FastRankingHigh(cs, n, true);
 
             // Deal with qualifier for high
             if(qualifier_pair_high > 0) {

@@ -22,10 +22,18 @@ namespace EVALUATORS {
     // For n > 5 cards (e.g. 7-card 2-7 stud or Dramaha-style use) we take the lowest of all 5-card subsets.
     // (The previous hand-optimised path for n > 5 could build a flush, e.g. 7s6s5s4s2s from Kc5s9h7s4s6s2s.)
     inline RANKING_TYPE ComputeRanking27Lowball(const Card *cs, int n) {
-      const bool ace_high = true, ace_low = false;
+      const bool ace_low = false;
       assert(n >= NCARDS_PER_HAND and n <= 9);
+      const auto & T = EVALUATORS::HighPoker::GetHighTables(ace_low);
       if(n == NCARDS_PER_HAND)
-        return EVALUATORS::HighPoker::ComputeRankingHigh(cs, n, ace_high, ace_low);
+        return EVALUATORS::HighPoker::FastRankingHigh5(cs, ace_low);
+      // Without 5 cards of one suit no flush can be made: the best low only depends on the rank counts
+      if(n <= EVALUATORS::HighPoker::HighTables::MAXK) {
+        EVALUATORS::HighPoker::HandShape shape(cs, n);
+        if(shape.flush_ranks() == 0)
+          return T.values[T.low27[n][GetRankCountHash().hash(shape.counts, n)]];
+      }
+      // Otherwise: the lowest of all 5-card subsets
       RANKING_TYPE best = RANKING_TYPE(-1);
       ForEachCardSubset(cs, n, NCARDS_PER_HAND, [&](const Card *five) {
         best = std::min(best, EVALUATORS::HighPoker::FastRankingHigh5(five, ace_low));

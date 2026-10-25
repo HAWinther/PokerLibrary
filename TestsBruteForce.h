@@ -28,6 +28,7 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -246,6 +247,35 @@ namespace TESTS {
     }
 
     //=================================================================
+    // 1b) Exhaustive 7-card test: the table-driven FastRankingHigh against ComputeRankingHigh
+    //     for all 133,784,560 seven-card hands (multithreaded, a few seconds)
+    //=================================================================
+    inline void TestExhaustiveSevenCardHigh() {
+      std::cout << "BruteForce: exhaustive 7-card test of FastRankingHigh (133,784,560 hands)\n";
+      const int nthreads = std::max(1u, std::thread::hardware_concurrency());
+      std::vector<std::string> failures(nthreads);
+      EVALUATORS::HighPoker::GetHighTables(true); // build the tables once before the threads start
+      auto work = [&](int t) {
+        std::array<Card,52> C;
+        for(int i = 0; i < 52; i++) C[i] = Card(i);
+        for(int a = t; a < 52; a += nthreads) for(int b = a+1; b < 52; b++) for(int c = b+1; c < 52; c++)
+        for(int d = c+1; d < 52; d++) for(int e = d+1; e < 52; e++) for(int f = e+1; f < 52; f++) for(int g = f+1; g < 52; g++) {
+          std::array<Card,7> h{C[a], C[b], C[c], C[d], C[e], C[f], C[g]};
+          if(EVALUATORS::HighPoker::FastRankingHigh(h.data(), 7, true) != EVALUATORS::HighPoker::ComputeRankingHigh(h.data(), 7, true, true)) {
+            failures[t] = HandString(h.data(), 7);
+            return;
+          }
+        }
+      };
+      std::vector<std::thread> pool;
+      for(int t = 1; t < nthreads; t++) pool.emplace_back(work, t);
+      work(0);
+      for(auto & th : pool) th.join();
+      for(auto & f : failures) if(not f.empty()) Fail("FastRankingHigh 7 cards", f);
+      std::cout << "BruteForce: exhaustive 7-card test passed\n";
+    }
+
+    //=================================================================
     // 2) Random tests against "best legal 5-card hand"
     //=================================================================
     inline std::vector<Card> RandomCards(std::mt19937 & rng, int n) {
@@ -288,10 +318,28 @@ namespace TESTS {
           auto c = RandomCards(rng, n);
           const std::string h = HandString(c.data(), n);
           if(EVALUATORS::HighPoker::ComputeRankingHigh(c.data(), n, true, true) != BestHigh(c.data(), n, true)) Fail("HighPoker " + std::to_string(n) + " cards", h);
+          if(EVALUATORS::HighPoker::FastRankingHigh(c.data(), n, true) != EVALUATORS::HighPoker::ComputeRankingHigh(c.data(), n, true, true)) Fail("FastRankingHigh " + std::to_string(n) + " cards", h);
+          if(EVALUATORS::HighPoker::FastRankingHigh(c.data(), n, false) != EVALUATORS::HighPoker::ComputeRankingHigh(c.data(), n, true, false)) Fail("FastRankingHigh (no wheel) " + std::to_string(n) + " cards", h);
           if(EVALUATORS::HighPoker::ComputeRankingHigh(c.data(), n, true, false) != BestHigh(c.data(), n, false)) Fail("HighPoker (no wheel) " + std::to_string(n) + " cards", h);
           if(EVALUATORS::DueceToSevenLowball::ComputeRanking27Lowball(c.data(), n) != Best27(c.data(), n)) Fail("27Lowball " + std::to_string(n) + " cards", h);
           if(EVALUATORS::A5Lowball::ComputeRankingA5Lowball(c.data(), n) != BestA5(c.data(), n, Card::NRANKS+1)) Fail("A5Lowball " + std::to_string(n) + " cards", h);
           if(EVALUATORS::A5Lowball::ComputeRankingA5Lowball(c.data(), n, 8) != BestA5(c.data(), n, 8)) Fail("A5Lowball 8-qualifier " + std::to_string(n) + " cards", h);
+        }
+
+        // Flush-heavy hands (5-7 cards of one suit among 7) for the table-driven evaluators
+        {
+          std::array<int,52> deck; for(int i = 0; i < 52; i++) deck[i] = i;
+          const int suit = t % 4, nsuited = 5 + t % 3;
+          std::vector<int> suited, other;
+          for(int i = 0; i < 52; i++) (i / 13 == suit ? suited : other).push_back(i);
+          std::shuffle(suited.begin(), suited.end(), rng);
+          std::shuffle(other.begin(), other.end(), rng);
+          std::vector<Card> c;
+          for(int i = 0; i < nsuited; i++) c.push_back(Card(suited[i]));
+          for(int i = nsuited; i < 7; i++) c.push_back(Card(other[i]));
+          const std::string h = HandString(c.data(), 7);
+          if(EVALUATORS::HighPoker::FastRankingHigh(c.data(), 7, true) != BestHigh(c.data(), 7, true)) Fail("FastRankingHigh flush 7 cards", h);
+          if(EVALUATORS::DueceToSevenLowball::ComputeRanking27Lowball(c.data(), 7) != Best27(c.data(), 7)) Fail("27Lowball flush 7 cards", h);
         }
 
         // Stud8 evaluator class (7 cards, high + 8-or-better low)
@@ -546,6 +594,7 @@ namespace TESTS {
       std::cout << "Running brute-force regression tests\n";
       std::cout << "===============================================================\n";
       TestExhaustiveFiveCardHands();
+      TestExhaustiveSevenCardHigh();
       TestRandomBestOfSubsets(ntries);
       TestEquityAgainstExact();
       TestRangeCombos();

@@ -272,15 +272,21 @@ namespace EVALUATORS {
     }
 
     //============================================================
-    // Fast 5-card high evaluator (table driven).
+    // Fast table-driven high evaluators.
     //
-    // Returns exactly the same value as ComputeRankingHigh(cs, 5, true, ace_is_low) - the tables are
-    // built *from* ComputeRankingHigh at first use, and TestsBruteForce.h checks all 2,598,960 hands.
-    // A 5-card hand is described by three numbers that can be combined from partial hands
-    // (useful for Omaha where we combine 2 hole cards with 3 board cards):
-    //   rank_bits : OR of the rank bits         (5 bits set <=> no pairs)
-    //   suit_bits : AND of the suit bits        (non-zero <=> flush)
-    //   product   : product of a prime per rank (identifies the rank multiset when there are pairs)
+    // They return exactly the same values as ComputeRankingHigh (the tables are built *from* it at
+    // first use; TestsBruteForce.h checks all 5-card hands and random 6/7-card hands):
+    //   FastRankingHigh5(cs, ace_is_low)     5 cards
+    //   FastRankingHigh(cs, n, ace_is_low)   5-7 cards (hold'em, stud), falls back to ComputeRankingHigh otherwise
+    // ace_is_low = true: A2345 is a straight (normal high poker); false: the 2-7 lowball ordering.
+    //
+    // Internally a hand value is a dense 16-bit index (all distinct values sorted), which keeps the
+    // tables small; `values` maps the index back to the RANKING_TYPE.
+    //   - flush[rank bits]          best flush / straight flush among the ranks of one suit (>= 5 ranks)
+    //   - rank_count[k][hash]       a k-card hand without a flush, by its rank counts (k = 5..7)
+    //   - product hash              a 5-card hand without a flush, by the product of one prime per rank
+    //                               (products combine: Omaha multiplies a 2-card and a 3-card product)
+    //   - low27[k][hash]            2-7 lowball: best (lowest) 5 of k = 5..7 cards without a flush
     //============================================================
     struct PartialHand {
       CARD_TYPE rank_bits{0};
@@ -304,78 +310,170 @@ namespace EVALUATORS {
       return {CARD_TYPE(a.rank_bits | b.rank_bits), CARD_TYPE(a.suit_bits & b.suit_bits), a.product * b.product};
     }
 
-    struct FiveCardTables {
+    struct HighTables {
       static constexpr int NBITS = 1 << Card::NRANKS;
-      std::vector<RANKING_TYPE> flush, unique;                    // indexed by rank_bits (5 distinct ranks)
-      // Paired hands: open-addressing hash table on the prime product (4888 entries, load factor ~0.3)
       static constexpr int HASH_BITS = 14;
-      std::vector<uint32_t> paired_key;
-      std::vector<RANKING_TYPE> paired_value;
-      static uint32_t hash_slot(uint32_t product) { return (product * 2654435761u) >> (32 - HASH_BITS); }
+      static constexpr int MAXK = 7;
 
-      explicit FiveCardTables(bool ace_is_low) : flush(NBITS, 0), unique(NBITS, 0),
-          paired_key(1 << HASH_BITS, 0), paired_value(1 << HASH_BITS, 0) {
-        // 5 distinct ranks: one flush and one non-flush representative per rank set
+      std::vector<RANKING_TYPE> values;                          // dense index -> ranking
+      std::vector<uint16_t> flush;                               // [NBITS]
+      std::vector<uint32_t> product_key;                         // [1 << HASH_BITS], 0 = empty
+      std::vector<uint16_t> product_value;
+      std::array<std::vector<uint16_t>, MAXK + 1> rank_count;    // [k][hash], k = 5..7
+      std::array<std::vector<uint16_t>, MAXK + 1> low27;         // only for ace_is_low = false
+
+      // Omaha: non-flush value of (2 ranks) + (3 ranks), indexed [pair_index][triple_index]
+      std::array<std::array<uint8_t, Card::NRANKS>, Card::NRANKS> pair_index{};
+      std::vector<uint16_t> triple_index;                        // [13*13*13]
+      static constexpr int NPAIRS = Card::NRANKS * (Card::NRANKS + 1) / 2;          // 91
+      static constexpr int NTRIPLES = Card::NRANKS * (Card::NRANKS + 1) * (Card::NRANKS + 2) / 6; // 455
+      std::vector<uint16_t> pair_triple;                         // [NPAIRS * NTRIPLES]
+
+      static uint32_t product_slot(uint32_t product) { return (product * 2654435761u) >> (32 - HASH_BITS); }
+
+      explicit HighTables(bool ace_is_low) {
+        const auto & H = GetRankCountHash();
+        // 1) Compute all raw values
+        std::vector<RANKING_TYPE> raw_flush(NBITS, 0);
         for(int bits = 0; bits < NBITS; bits++) {
-          if(std::popcount(unsigned(bits)) != NCARDS_PER_HAND) continue;
-          std::array<Card, NCARDS_PER_HAND> suited, offsuit;
-          int k = 0;
-          for(int r = 0; r < Card::NRANKS; r++) {
-            if(not (bits >> r & 1)) continue;
-            suited[k] = Card(r, Card::SPADES);
-            offsuit[k] = Card(r, k == 0 ? Card::HEARTS : Card::SPADES);
-            k++;
-          }
-          flush[bits] = ComputeRankingHigh(suited.data(), NCARDS_PER_HAND, true, ace_is_low);
-          unique[bits] = ComputeRankingHigh(offsuit.data(), NCARDS_PER_HAND, true, ace_is_low);
+          const int n = std::popcount(unsigned(bits));
+          if(n < NCARDS_PER_HAND or n > MAXK) continue;
+          std::vector<Card> cs;
+          for(int r = 0; r < Card::NRANKS; r++) if(bits >> r & 1) cs.push_back(Card(r, Card::SPADES));
+          raw_flush[bits] = ComputeRankingHigh(cs.data(), n, true, ace_is_low);
         }
-        // Hands with at least one pair (suits can't matter: no flush possible)
-        std::array<int, NCARDS_PER_HAND> r{};
-        for(r[0] = 0; r[0] < Card::NRANKS; r[0]++)
-        for(r[1] = r[0]; r[1] < Card::NRANKS; r[1]++)
-        for(r[2] = r[1]; r[2] < Card::NRANKS; r[2]++)
-        for(r[3] = r[2]; r[3] < Card::NRANKS; r[3]++)
-        for(r[4] = r[3]; r[4] < Card::NRANKS; r[4]++) {
-          std::array<int, Card::NRANKS> count{};
-          bool valid = true, has_pair = false;
-          std::array<Card, NCARDS_PER_HAND> cs;
-          uint32_t product = 1;
-          for(int i = 0; i < NCARDS_PER_HAND; i++) {
-            const int c = count[r[i]]++;
-            if(c >= Card::NSUITS) valid = false;
-            if(c >= 1) has_pair = true;
-            if(valid) cs[i] = Card(r[i], c);   // the i-th copy of a rank gets suit i => all cards distinct
-            product *= RANK_PRIMES[r[i]];
+        std::array<std::vector<RANKING_TYPE>, MAXK + 1> raw_count, raw_low27;
+        std::vector<std::pair<uint32_t, RANKING_TYPE>> raw_product;
+        for(int k = NCARDS_PER_HAND; k <= MAXK; k++) {
+          raw_count[k].assign(H.size(k), 0);
+          if(not ace_is_low) raw_low27[k].assign(H.size(k), 0);
+          ForEachRankCount(k, [&](const std::array<int, Card::NRANKS> & counts) {
+            auto cs = RepresentativeHand(counts);
+            const uint32_t h = H.hash(counts, k);
+            raw_count[k][h] = ComputeRankingHigh(cs.data(), k, true, ace_is_low);
+            if(k == NCARDS_PER_HAND) {
+              uint32_t product = 1;
+              for(int r = 0; r < Card::NRANKS; r++) for(int c = 0; c < counts[r]; c++) product *= RANK_PRIMES[r];
+              raw_product.push_back({product, raw_count[k][h]});
+            }
+            if(not ace_is_low) {
+              RANKING_TYPE best = RANKING_TYPE(-1);
+              ForEachCardSubset(cs.data(), k, NCARDS_PER_HAND, [&](const Card *five) {
+                best = std::min(best, ComputeRankingHigh(five, NCARDS_PER_HAND, true, false)); });
+              raw_low27[k][h] = best;
+            }
+          });
+        }
+        // 2) Dense indices: every value is the value of some 5-card hand
+        for(auto v : raw_flush) if(v) values.push_back(v);
+        for(auto & t : raw_count) values.insert(values.end(), t.begin(), t.end());
+        std::sort(values.begin(), values.end());
+        values.erase(std::unique(values.begin(), values.end()), values.end());
+        if(values.size() > 65535) throw std::runtime_error("HighTables: too many distinct values");
+        auto dense = [&](RANKING_TYPE v) {
+          return uint16_t(std::lower_bound(values.begin(), values.end(), v) - values.begin());
+        };
+        // 3) The tables
+        flush.assign(NBITS, 0);
+        for(int bits = 0; bits < NBITS; bits++) if(raw_flush[bits]) flush[bits] = dense(raw_flush[bits]);
+        for(int k = NCARDS_PER_HAND; k <= MAXK; k++) {
+          rank_count[k].resize(raw_count[k].size());
+          for(size_t i = 0; i < raw_count[k].size(); i++) rank_count[k][i] = dense(raw_count[k][i]);
+          if(not ace_is_low) {
+            low27[k].resize(raw_low27[k].size());
+            for(size_t i = 0; i < raw_low27[k].size(); i++) low27[k][i] = dense(raw_low27[k][i]);
           }
-          if(not valid or not has_pair) continue;
-          uint32_t slot = hash_slot(product);
-          while(paired_key[slot] != 0) slot = (slot + 1) & ((1 << HASH_BITS) - 1);
-          paired_key[slot] = product;
-          paired_value[slot] = ComputeRankingHigh(cs.data(), NCARDS_PER_HAND, true, ace_is_low);
+        }
+        product_key.assign(1 << HASH_BITS, 0);
+        product_value.assign(1 << HASH_BITS, 0);
+        for(auto & [product, v] : raw_product) {
+          uint32_t slot = product_slot(product);
+          while(product_key[slot] != 0) slot = (slot + 1) & ((1 << HASH_BITS) - 1);
+          product_key[slot] = product;
+          product_value[slot] = dense(v);
+        }
+
+        // Omaha pair x triple table (combinations with 5 of a rank cannot occur and stay 0)
+        int np = 0;
+        for(int a = 0; a < Card::NRANKS; a++) for(int b = a; b < Card::NRANKS; b++) pair_index[a][b] = pair_index[b][a] = np++;
+        triple_index.assign(Card::NRANKS * Card::NRANKS * Card::NRANKS, 0);
+        int nt = 0;
+        std::vector<std::array<int,3>> triples;
+        for(int a = 0; a < Card::NRANKS; a++) for(int b = a; b < Card::NRANKS; b++) for(int c = b; c < Card::NRANKS; c++) {
+          // every ordering of the three ranks maps to the same triple
+          const int r[3] = {a, b, c};
+          for(int i = 0; i < 3; i++) for(int j = 0; j < 3; j++) for(int k = 0; k < 3; k++)
+            if(i != j and j != k and i != k) triple_index[(r[i] * Card::NRANKS + r[j]) * Card::NRANKS + r[k]] = nt;
+          triples.push_back({a, b, c});
+          nt++;
+        }
+        pair_triple.assign(NPAIRS * NTRIPLES, 0);
+        for(int a = 0; a < Card::NRANKS; a++) for(int b = a; b < Card::NRANKS; b++) {
+          for(int t = 0; t < NTRIPLES; t++) {
+            std::array<int, Card::NRANKS> counts{};
+            counts[a]++; counts[b]++;
+            for(int x : triples[t]) counts[x]++;
+            bool valid = true;
+            for(int c : counts) valid = valid and c <= 4;
+            if(not valid) continue;
+            uint32_t product = RANK_PRIMES[a] * RANK_PRIMES[b];
+            for(int x : triples[t]) product *= RANK_PRIMES[x];
+            pair_triple[pair_index[a][b] * NTRIPLES + t] = by_product(product);
+          }
         }
       }
 
-      RANKING_TYPE lookup(const PartialHand & p) const {
-        if(std::popcount(p.rank_bits) == NCARDS_PER_HAND)
-          return p.suit_bits ? flush[p.rank_bits] : unique[p.rank_bits];
-        uint32_t slot = hash_slot(p.product);
-        while(paired_key[slot] != p.product) {
-          assert(paired_key[slot] != 0); // every valid 5-card product is in the table
+      // 5-card hand without a flush, by the product of its rank primes
+      uint16_t by_product(uint32_t product) const {
+        uint32_t slot = product_slot(product);
+        while(product_key[slot] != product) {
+          assert(product_key[slot] != 0); // every valid 5-card product is in the table
           slot = (slot + 1) & ((1 << HASH_BITS) - 1);
         }
-        return paired_value[slot];
+        return product_value[slot];
+      }
+
+      uint16_t five(const PartialHand & p) const {
+        return p.suit_bits ? flush[p.rank_bits] : by_product(p.product);
       }
     };
 
-    // ace_is_low = true: A2345 is a straight (normal high poker). false: 2-7 lowball ordering.
-    inline const FiveCardTables & GetFiveCardTables(bool ace_is_low) {
-      static const FiveCardTables tables_ace_low(true);    // thread-safe one-time initialisation
-      static const FiveCardTables tables_no_wheel(false);
+    inline const HighTables & GetHighTables(bool ace_is_low) {
+      static const HighTables tables_ace_low(true);    // thread-safe one-time initialisation
+      static const HighTables tables_no_wheel(false);
       return ace_is_low ? tables_ace_low : tables_no_wheel;
     }
 
     inline RANKING_TYPE FastRankingHigh5(const Card *cs, bool ace_is_low = true) {
-      return GetFiveCardTables(ace_is_low).lookup(MakePartialHand(cs, NCARDS_PER_HAND));
+      const auto & T = GetHighTables(ace_is_low);
+      return T.values[T.five(MakePartialHand(cs, NCARDS_PER_HAND))];
+    }
+
+    // Rank counts and per-suit rank bits of a hand
+    struct HandShape {
+      std::array<uint8_t, Card::NRANKS> counts{};
+      std::array<CARD_TYPE, Card::NSUITS> suit_ranks{};
+      explicit HandShape(const Card *cs, int n) {
+        for(int i = 0; i < n; i++) {
+          counts[cs[i].get_rank()]++;
+          suit_ranks[cs[i].get_suit()] |= cs[i].get_rank_bits();
+        }
+      }
+      // Rank bits of a suit with >= 5 cards, or 0 (with <= 9 cards at most one suit can have 5)
+      CARD_TYPE flush_ranks() const {
+        for(auto r : suit_ranks) if(std::popcount(r) >= NCARDS_PER_HAND) return r;
+        return 0;
+      }
+    };
+
+    // High hand of 5-7 cards (other sizes fall back to ComputeRankingHigh)
+    inline RANKING_TYPE FastRankingHigh(const Card *cs, int n, bool ace_is_low = true) {
+      if(n < NCARDS_PER_HAND or n > HighTables::MAXK) return ComputeRankingHigh(cs, n, true, ace_is_low);
+      const auto & T = GetHighTables(ace_is_low);
+      HandShape shape(cs, n);
+      // With at most 7 cards a flush beats every hand without one (quads/full house need too many other suits)
+      if(CARD_TYPE f = shape.flush_ranks()) return T.values[T.flush[f]];
+      return T.values[T.rank_count[n][GetRankCountHash().hash(shape.counts, n)]];
     }
 
     inline std::string HandEvaluationToStringHighPoker(RANKING_TYPE ranking) {
@@ -484,9 +582,9 @@ namespace EVALUATORS {
           // NB: If we have community cards then we assume the caller has placed them right behind the player cards
           // so that we don't have to do stuff
           if(community_cards != nullptr)
-            h.hand_rank_high = ComputeRankingHigh(cs, n + ncommunity_cards, true, true);
+            h.hand_rank_high = FastRankingHigh(cs, n + ncommunity_cards, true);
           else
-            h.hand_rank_high = ComputeRankingHigh(cs, n, true, true);
+            h.hand_rank_high = FastRankingHigh(cs, n, true);
           return h;
         }
       

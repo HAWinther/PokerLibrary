@@ -99,3 +99,23 @@ Speed (2-core machine): hold'em heads-up 3.8 M showdowns/s per thread (was 2.3 M
 - **Hi/lo games with a high qualifier (Archie)**: a hand that did not qualify for high was stored as the
   largest value and so *won* the high half against a qualifying hand. Pot splitting is now in `Showdown.h`,
   used by both `Game` and the engine, and only qualifying hands can win a half.
+
+# Faster evaluators
+
+Table-driven evaluators that return exactly the same values as the reference evaluators (the tables are
+built from them at first use, in a few milliseconds):
+
+| Evaluator | Before | Now |
+|---|---|---|
+| 7-card high (hold'em, stud) `FastRankingHigh` | 77 ns | 36 ns |
+| 2-7 lowball, 7 cards | 419 ns | 48 ns |
+| Omaha high | 690 ns | 188 ns |
+| Omaha low (8) | 158 ns | 106 ns |
+
+- A hand without a flush is looked up by a perfect hash of its rank counts (`RankCountHash`), flushes by the
+  rank bits of the suit. Values are stored as 16-bit indices into the sorted list of all hand values.
+- Omaha: a [rank pair] x [rank triple] table for the 60 hand/board combinations, plus a separate pass for flushes.
+- `EvaluatorHighPoker` and the hi/lo evaluators use `FastRankingHigh`; `ComputeRankingHigh` stays as the reference.
+- The equity engine reuses the deck between deals with the same known cards.
+  Hold'em equity: 4.9 M showdowns/s per thread (the original code did 2.3 M/s).
+- New test: all 133,784,560 seven-card hands, `FastRankingHigh` vs `ComputeRankingHigh` (about 8 s on 2 cores).

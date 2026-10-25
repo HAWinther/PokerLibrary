@@ -71,17 +71,48 @@ namespace EVALUATORS {
 
     inline RANKING_TYPE ComputeRankingOmaha(const Card *cs, int n, const Card *cs_community, int n_community) {
       assert(n >= 2 and n <= 6 and n_community >= 3 and n_community <= 5);
-      // Every legal hand = (2 hole cards) + (3 board cards). We precompute the partial hands for the
-      // C(n,2) hole pairs and C(nb,3) board triples and combine them (at most 15 x 10 table lookups)
-      std::array<HighPoker::PartialHand, 20> hole, board;
-      const int nh = MakePartialHands(cs, n, 2, hole);
-      const int nb = MakePartialHands(cs_community, n_community, 3, board);
-      const auto & tables = HighPoker::GetFiveCardTables(true);
-      RANKING_TYPE best = 0;
-      for(int i = 0; i < nh; i++)
-        for(int j = 0; j < nb; j++)
-          best = std::max(best, tables.lookup(HighPoker::CombinePartialHands(hole[i], board[j])));
-      return best;
+      const auto & T = HighPoker::GetHighTables(true);
+
+      // Every legal hand = (2 hole cards) + (3 board cards).
+      // 1) Ignoring suits the value only depends on the ranks: look it up in the [rank pair][rank triple] table
+      std::array<int, 6> hr;
+      std::array<int, 5> br;
+      for(int i = 0; i < n; i++) hr[i] = cs[i].get_rank();
+      for(int i = 0; i < n_community; i++) br[i] = cs_community[i].get_rank();
+      std::array<int, 15> pair_rows;
+      std::array<int, 10> triple_cols;
+      int nh = 0, nb = 0;
+      for(int i = 0; i < n; i++)
+        for(int j = i + 1; j < n; j++)
+          pair_rows[nh++] = T.pair_index[hr[i]][hr[j]] * HighPoker::HighTables::NTRIPLES;
+      for(int i = 0; i < n_community; i++)
+        for(int j = i + 1; j < n_community; j++)
+          for(int k = j + 1; k < n_community; k++)
+            triple_cols[nb++] = T.triple_index[(br[i] * Card::NRANKS + br[j]) * Card::NRANKS + br[k]];
+      uint16_t best = 0;
+      for(int i = 0; i < nh; i++) {
+        const uint16_t * row = T.pair_triple.data() + pair_rows[i];
+        for(int j = 0; j < nb; j++) best = std::max(best, row[triple_cols[j]]);
+      }
+
+      // 2) Flushes: 2 hole cards and 3 board cards of the same suit (a flush beats every non-flush value
+      //    it could replace, so taking the max with the values above is correct)
+      for(int s = 0; s < Card::NSUITS; s++) {
+        std::array<CARD_TYPE, 6> hole_ranks;
+        std::array<CARD_TYPE, 5> board_ranks;
+        int nhs = 0, nbs = 0;
+        for(int i = 0; i < n; i++) if(cs[i].get_suit() == s) hole_ranks[nhs++] = cs[i].get_rank_bits();
+        if(nhs < 2) continue;
+        for(int i = 0; i < n_community; i++) if(cs_community[i].get_suit() == s) board_ranks[nbs++] = cs_community[i].get_rank_bits();
+        if(nbs < 3) continue;
+        for(int i = 0; i < nhs; i++)
+          for(int j = i + 1; j < nhs; j++)
+            for(int a = 0; a < nbs; a++)
+              for(int b = a + 1; b < nbs; b++)
+                for(int c = b + 1; c < nbs; c++)
+                  best = std::max(best, T.flush[hole_ranks[i] | hole_ranks[j] | board_ranks[a] | board_ranks[b] | board_ranks[c]]);
+      }
+      return T.values[best];
     }
 
     //===============================================================================
@@ -108,14 +139,21 @@ namespace EVALUATORS {
       // simply LOW_CARD | rank bits. So the best unpaired combination (if any) is the answer.
       {
         const CARD_TYPE mask = qualifier < Card::NRANKS ? (CARD_TYPE(1) << qualifier) - 1 : ~CARD_TYPE(0);
-        std::array<HighPoker::PartialHand, 20> hole, board;
-        const int nh = MakePartialHands(cs, n, 2, hole);
-        const int nb = MakePartialHands(cs_community, n_community, 3, board);
+        std::array<CARD_TYPE, 15> hole;
+        std::array<CARD_TYPE, 10> board;
+        int nh = 0, nb = 0;
+        for(int i = 0; i < n; i++)
+          for(int j = i + 1; j < n; j++) hole[nh++] = cs[i].get_rank_bits() | cs[j].get_rank_bits();
+        for(int i = 0; i < n_community; i++)
+          for(int j = i + 1; j < n_community; j++)
+            for(int k = j + 1; k < n_community; k++)
+              board[nb++] = cs_community[i].get_rank_bits() | cs_community[j].get_rank_bits() | cs_community[k].get_rank_bits();
         CARD_TYPE best_bits = ~CARD_TYPE(0);
         for(int i = 0; i < nh; i++) {
+          if((hole[i] & ~mask) or std::popcount(hole[i]) != 2) continue;     // a pair or a high card in the hand: no low
           for(int j = 0; j < nb; j++) {
-            const CARD_TYPE bits = hole[i].rank_bits | board[j].rank_bits;
-            if(BitOPS::count_set_bits(bits) == NCARDS_PER_HAND and (bits & ~mask) == 0)
+            const CARD_TYPE bits = hole[i] | board[j];
+            if(std::popcount(bits) == NCARDS_PER_HAND and (bits & ~mask) == 0)
               best_bits = std::min(best_bits, bits);
           }
         }

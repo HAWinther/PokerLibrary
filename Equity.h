@@ -326,6 +326,8 @@ namespace EQUITY {
         std::array<std::array<Card, NCARDS + NCOMMUNITY>, MAX_PLAYERS> cards;
         std::array<uint64_t, MAX_PLAYERS> hand;
         std::array<Card, Card::NCARDS> deck;
+        int ndeck = 0;
+        uint64_t deck_used = ~uint64_t(0);   // the known cards the deck was built for (none yet)
         std::vector<Card> discards;
 
         for(int64_t trial = 0; trial < ntrials; trial++) {
@@ -344,9 +346,14 @@ namespace EQUITY {
             if(ok) break;
           }
 
-          // 2) The rest of the deck, dealt with a partial Fisher-Yates shuffle
-          int ndeck = 0;
-          for(uint64_t m = ~used & ((uint64_t(1) << Card::NCARDS) - 1); m; m &= m - 1) deck[ndeck++] = card_table[std::countr_zero(m)];
+          // 2) The rest of the deck, dealt with a partial Fisher-Yates shuffle. The deck only has to be rebuilt
+          //    when the known cards change (e.g. a new combo from a range): a partial shuffle leaves it a
+          //    permutation of the same cards, which is all the next shuffle needs.
+          if(used != deck_used or draw_game) {
+            ndeck = 0;
+            for(uint64_t m = ~used & ((uint64_t(1) << Card::NCARDS) - 1); m; m &= m - 1) deck[ndeck++] = card_table[std::countr_zero(m)];
+            deck_used = used;
+          }
           int top = 0;
           auto deal = [&]() -> Card {
             if(top == ndeck) {

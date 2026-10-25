@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include <utility>
+#include <algorithm>
 #include <cstdint>
 
 #include "Card.h"
@@ -121,6 +122,72 @@ namespace EVALUATORS {
         f(hand.data());
       });
     });
+  }
+
+  //=====================================================================================
+  // Perfect hash of the rank counts of a hand (how many cards of each of the 13 ranks, 0-4 each).
+  // Hands with the same rank counts get the same index and different rank counts get different
+  // indices in [0, size(k)) for k cards (k = 5: 6175, k = 6: 18395, k = 7: 49205).
+  // Without flushes, the value of a hand in most games only depends on its rank counts, so a table
+  // indexed by this hash gives the value directly.
+  //=====================================================================================
+  struct RankCountHash {
+    static constexpr int MAXK = 9;
+    // offset[i][s][v]: number of rank-count vectors (for ranks i..12, summing to s) whose count of rank i is below v
+    std::array<std::array<std::array<uint32_t, 5>, MAXK + 1>, Card::NRANKS> offset{};
+    std::array<uint32_t, MAXK + 1> sizes{};
+
+    RankCountHash() {
+      // ways[i][s]: number of ways to put s cards on the ranks i..12 with at most 4 of each rank
+      std::array<std::array<uint32_t, MAXK + 1>, Card::NRANKS + 1> ways{};
+      ways[Card::NRANKS][0] = 1;
+      for(int i = Card::NRANKS - 1; i >= 0; i--)
+        for(int s = 0; s <= MAXK; s++)
+          for(int v = 0; v <= std::min(4, s); v++) ways[i][s] += ways[i+1][s-v];
+      for(int i = 0; i < Card::NRANKS; i++)
+        for(int s = 0; s <= MAXK; s++)
+          for(int v = 1; v <= std::min(4, s); v++) offset[i][s][v] = offset[i][s][v-1] + ways[i+1][s-v+1];
+      for(int k = 0; k <= MAXK; k++) sizes[k] = ways[0][k];
+    }
+
+    uint32_t size(int k) const { return sizes[k]; }
+
+    // counts[r] = number of cards of rank r (A = 0, ..., K = 12), k = total number of cards
+    template<class COUNTS>
+    uint32_t hash(const COUNTS & counts, int k) const {
+      uint32_t h = 0;
+      for(int i = 0; i < Card::NRANKS; i++) {
+        h += offset[i][k][counts[i]];
+        k -= counts[i];
+      }
+      return h;
+    }
+  };
+
+  inline const RankCountHash & GetRankCountHash() {
+    static const RankCountHash h;
+    return h;
+  }
+
+  // Calls f(counts) for every rank-count vector with k cards (at most 4 of each rank)
+  template<class F>
+  inline void ForEachRankCount(int k, F && f) {
+    std::array<int, Card::NRANKS> counts{};
+    auto rec = [&](auto && self, int i, int left) -> void {
+      if(i == Card::NRANKS) { if(left == 0) f(counts); return; }
+      for(int v = 0; v <= std::min(4, left); v++) { counts[i] = v; self(self, i + 1, left - v); }
+      counts[i] = 0;
+    };
+    rec(rec, 0, k);
+  }
+
+  // A hand with the given rank counts and no flush: suits are given round-robin (at most 2 per suit for k <= 8)
+  inline std::vector<Card> RepresentativeHand(const std::array<int, Card::NRANKS> & counts) {
+    std::vector<Card> cs;
+    int t = 0;
+    for(int r = 0; r < Card::NRANKS; r++)
+      for(int c = 0; c < counts[r]; c++) cs.push_back(Card(r, (t++) % Card::NSUITS));
+    return cs;
   }
 
   // Fetch data from the duplicate-cards struct (see next method)
