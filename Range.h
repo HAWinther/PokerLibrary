@@ -8,6 +8,8 @@
 #include <map>
 #include <cassert>
 #include <array>
+#include <bit>
+#include <cstdint>
 #include <iostream>
 #include <random>
 #include <stdexcept>
@@ -228,6 +230,12 @@ namespace RANGE {
     // XXX This should be done by filtering the range? XXX
     std::map<Card,int> visible_cards_map;
 
+    // Structural information used by GenericRange::generate_range to search efficiently:
+    // - the positions belonging to each unspecified suit (w,x,y,z) group
+    // - the positions that are part of a [...] or {...} bracket (referenced by global constraints)
+    std::array<std::vector<int>,4> wxyz_positions{};
+    std::vector<bool> in_bracket{};
+
     void init(int n) {
       ncards = n;
       local_constraints.reserve(n);
@@ -303,8 +311,9 @@ namespace RANGE {
       bool _ace_high = true;
 
       // For later
-      std::map<std::string,int> range_map;
-      std::vector<std::string> range_vec;
+      // The combos in the range as 52-bit card masks (bit i = Card(i)), sorted. Strings are only built on demand.
+      std::vector<uint64_t> range_masks;
+      std::vector<std::string> range_vec;   // cache for get_range_vec()
 
       // A list of selector functions holding the constraints
       // for each (comma separated) part of the range
@@ -732,6 +741,7 @@ namespace RANGE {
           // Deal with brackets
           //===========================================
           if(is_bracket(cd.type)) {
+            const size_t first_bracket_position = select.local_constraints.size();
 
 #ifdef DEBUG
             std::cout << "Solving bracket [" << cd.specifier << "]\n";
@@ -836,15 +846,28 @@ namespace RANGE {
               // We only need to count the left cards
               const int ncards_in_bracket = cleft.size();
 
-              // For ~ we don't need to do anything
-              if(index_allowed[0] != std::string::npos) {
-                for(int i = 0; i < cleft.size(); i++)
-                  std::cout << cleft[i].rank << " ";
-                std::cout << std::endl;
-                for(int i = 0; i < cright.size(); i++)
-                  std::cout << cright[i].rank << " ";
-                std::cout << std::endl;
-                assert(cleft.size() > 0 and cleft.size() == cright.size());
+              // Span [abc~def]. Both directions are allowed: [65~T9] and [T9~65] are the same range.
+              // (Before, a span written high~low silently gave an empty range.)
+              const bool is_span = index_allowed[0] != std::string::npos;
+              if(is_span) {
+                if(cleft.size() == 0 or cleft.size() != cright.size())
+                  throw std::runtime_error("Span " + cd.specifier + " must have the same (non-zero) number of cards on each side of ~");
+                // Is every card going up (left <= right) or down (left >= right)? Try the ace both as low and as high
+                auto value = [](int rank, bool ace_as_high) { return (rank == 0 and ace_as_high) ? 13 : rank; };
+                auto all_pairs = [&](bool ace_as_high, bool up) {
+                  for(size_t j = 0; j < cleft.size(); j++) {
+                    const int l = value(cleft[j].rank, ace_as_high), r = value(cright[j].rank, ace_as_high);
+                    if(up ? (l > r) : (l < r)) return false;
+                  }
+                  return true;
+                };
+                const bool up = all_pairs(false, true) or all_pairs(true, true);
+                const bool down = all_pairs(false, false) or all_pairs(true, false);
+                if(not up and down) {
+                  for(size_t j = 0; j < cleft.size(); j++) std::swap(cleft[j].rank, cright[j].rank);
+                } else if(not up) {
+                  throw std::runtime_error("Span " + cd.specifier + ": every card must move in the same direction");
+                }
               }
 
               // For + range we expand by making right be just A (or K)
@@ -882,6 +905,20 @@ namespace RANGE {
                 for(int j = 0; j < ncards_in_bracket; j++) {
                   if(cleft[j].rank == 0) cleft[j].rank = 13;
                   if(cright[j].rank == 0) cright[j].rank = 13;
+                }
+              }
+
+              // In a span every card that moves must move by the same number of steps, e.g. [65~T9] (6->T and 5->9).
+              // [A2~54] (A->5 is 4 steps, 2->4 is 2 steps) is ambiguous and used to silently drop hands.
+              if(is_span) {
+                int step = -1;
+                for(int j = 0; j < ncards_in_bracket; j++) {
+                  if(cleft[j].rank == cright[j].rank) continue;
+                  const int d = cright[j].rank - cleft[j].rank;
+                  if(step == -1) step = d;
+                  else if(d != step)
+                    throw std::runtime_error("Span " + cd.specifier + ": all cards must move by the same number of steps "
+                        "(write the hands with the same card order on both sides, e.g. [2A~54] for A2,32,43,54)");
                 }
               }
 
@@ -977,6 +1014,12 @@ namespace RANGE {
               throw std::runtime_error("Unknown bracket type");
             }
 
+            // Remember which positions belong to the bracket
+            if(select.in_bracket.size() < select.local_constraints.size())
+              select.in_bracket.resize(select.local_constraints.size(), false);
+            for(size_t k = first_bracket_position; k < select.local_constraints.size(); k++)
+              select.in_bracket[k] = true;
+
             // Skip past bracket
             i += cd.specifier.size()-1;
           }
@@ -1026,6 +1069,8 @@ namespace RANGE {
           select.global_labels.push_back(" XYZWSuit");
         }
 
+        select.wxyz_positions = unspecific_suits;
+        select.in_bracket.resize(select.local_constraints.size(), false);
         return select;
       }
 
@@ -1070,7 +1115,9 @@ namespace RANGE {
             nright += (card == true), j++;
             if( (not card) and (not specifier) ) break;
           }
-          std::cout << "For {" << s << "} pos = " << i << " nleft = " << nleft << " nright = " << nright << "\n"; 
+#ifdef DEBUG
+          std::cout << "For {" << s << "} pos = " << i << " nleft = " << nleft << " nright = " << nright << "\n";
+#endif
           if(nleft != nright) throw std::runtime_error("Spans must have an equal number of cards to the left and right");
           if(nleft == 0) throw std::runtime_error("Spans must have a non-zero number of cards to the left and right");
 
@@ -1163,99 +1210,188 @@ namespace RANGE {
         }
       }
 
+      //==========================================================================
+      // Generate all N-card combos that match the range.
+      //
+      // A combo is in the range if *some ordering* of its cards satisfies one of the comma separated
+      // selectors (position-wise local constraints + global constraints). Instead of testing every
+      // ordering of every possible hand (N! * C(52,N) hands, ~6.5M vectors and ~370MB for N=4) we do a
+      // depth-first search over positions, trying only the cards allowed at each position, and we
+      //   - check the unspecified suits (w,x,y,z) while placing cards, not only at the end
+      //   - visit interchangeable positions (same local constraint, not referenced by any global
+      //     constraint) only in increasing card order, so each combo is found once instead of k! times.
+      // The result is identical to the old brute force (checked by TestsBruteForce.h).
+      //==========================================================================
       void generate_range(std::string s, int N) {
+        if(N < 1 or N > Card::NCARDS) throw std::runtime_error("generate_range: invalid number of cards");
 
-        // If the string is given then use this to parse the range
+        // If the string is given then use this to parse the range (and forget any previous range)
         if(s == "") {
           if(selector_str.size() == 0) throw std::runtime_error("No selector has been parsed");
         } else {
+          selectors.clear();
           parse_selector(s, N);
         }
 
         // Pad the selectors with wild-cards
         size_t ncards_in_range = 0;
-        for(int i = 0; i < selectors.size(); i++)
+        for(size_t i = 0; i < selectors.size(); i++)
           ncards_in_range = std::max(ncards_in_range, selectors[i].local_constraints.size());
-        if(N < ncards_in_range)
-          throw std::runtime_error("Warning: range has more cards than asked for. This can lead to errors");
-        for(int i = 0; i < selectors.size(); i++) {
-          int n_current = selectors[i].local_constraints.size();
-          for(int j = n_current; j < N; j++) {
+        if(size_t(N) < ncards_in_range)
+          throw std::runtime_error("Range [" + selector_str + "] has more cards than the " + std::to_string(N) + " asked for");
+        for(size_t i = 0; i < selectors.size(); i++) {
+          while(selectors[i].local_constraints.size() < size_t(N)) {
             selectors[i].local_constraints.push_back( true_constraint );
+            selectors[i].local_labels.push_back( " Wild" );
           }
+          selectors[i].ncards = N;
         }
 
-        auto cards_to_string = [](std::vector<Card> & v) {
-          std::string s;
-          for(size_t k = 0; k < v.size(); k++)
-            s += v[k].get_card_string();
-          return s;
-        };
+        // Search for the matching combos (as 52-bit card masks)
+        std::vector<uint64_t> found;
+        for(auto & selector : selectors)
+          search_selector(selector, N, found);
+        std::sort(found.begin(), found.end());
+        found.erase(std::unique(found.begin(), found.end()), found.end());
 
-        // Generate all possible combinations of cards
-        std::vector<std::vector<Card>> all_combos;
-        const bool sort_high_to_low = true;
-        const bool generate_all_permutations = GENERATE_ALL_PERMUTATIONS;
-        UTILS::generate_all_hands(all_combos, N, sort_high_to_low, _ace_high, generate_all_permutations); 
-
+        range_masks = std::move(found);
+        range_vec.clear();
 #ifdef DEBUG
-        auto print_selectors_info = [&](){
-          std::cout << "We have " << selectors.size() << " selectors\n";
-          for(int i = 0; i < selectors.size(); i++) {
-            std::cout << "Selector i = " << i+1 << " Has ncards = " << selectors[i].ncards << " vs " << selectors[i].local_constraints.size() << "\n";
-          }
-        };
-        print_selectors_info();
-        std::cout << "All combos: " << all_combos.size() << " for N = " << N << " " << all_combos[0].size() << "\n";
+        std::cout << "generate_range [" << selector_str << "] N = " << N << ": " << range_masks.size() << " combos\n";
 #endif
+      }
 
-        // Count how many valid combos we have
-        // Each combo is treated as independent of order 
-        int n = 0;
-        for(size_t i = 0; i < all_combos.size(); i++) {
-          // if(i < 10) std::cout << "Doing combo " << cards_to_string(all_combos[i]) << "\n";
-          for(size_t j = 0; j < selectors.size(); j++) {
-            if(selectors[j].valid(all_combos[i])) {
-              // Sort cards in combo
-              UTILS::sort_combo(all_combos[i], _ace_high, sort_high_to_low);
-
-              std::string card_str = cards_to_string(all_combos[i]);
-#ifdef DEBUG_EXTRA
-              std::cout << "Selector j = " << j << " VALID "; 
-              std::cout << card_str << "\n";
-#endif
-
-              // Add combo to map
-              range_map[ card_str ] += 1;
-
-              n++;
+      // The original brute-force algorithm: test every ordering of every N-card hand against the selectors.
+      // Very slow and memory hungry for N >= 4 - only kept as a reference for the tests.
+      std::vector<std::string> generate_range_reference(std::string s, int N) {
+        generate_range(s, N); // parses and pads the selectors (and gives the fast result, which we ignore here)
+        std::vector<std::vector<Card>> all_combos;
+        UTILS::generate_all_hands(all_combos, N, true, _ace_high, true);
+        std::vector<std::string> result;
+        for(auto & combo : all_combos) {
+          for(auto & selector : selectors) {
+            if(selector.valid(combo)) {
+              UTILS::sort_combo(combo, _ace_high, true);
+              std::string str;
+              for(auto & c : combo) str += c.get_card_string();
+              result.push_back(str);
               break;
             }
           }
         }
+        std::sort(result.begin(), result.end());
+        result.erase(std::unique(result.begin(), result.end()), result.end());
+        return result;
+      }
 
-        const int nmap = range_map.size();
-        range_vec.clear();
-        range_vec.reserve(nmap);
-        for(auto & c : range_map) {
-#ifdef DEBUG
-          std::cout << c.first << " " << c.second << "\n";
-#endif
-          range_vec.push_back(c.first);
+    private:
+
+      void search_selector(CardSelector & sel, const int N, std::vector<uint64_t> & found) {
+        // Cards that are allowed at each position (local constraints + not visible)
+        std::vector<std::vector<int>> allowed(N);
+        for(int pos = 0; pos < N; pos++) {
+          for(int id = 0; id < Card::NCARDS; id++) {
+            Card c(id);
+            if(sel.visible_cards_map.count(c)) continue;
+            if(sel.local_constraints[pos](c, empty_param)) allowed[pos].push_back(id);
+          }
+          if(allowed[pos].empty()) return;
         }
 
-#ifdef DEBUG
-        std::cout << "Found   n = " << n << " combos\n";
-        std::cout << "Map has n = " << nmap << " combos\n";
-#endif
+        // Unspecified suit groups: group of each position and the first position of each group
+        std::vector<int> group(N, -1);
+        std::array<int,4> group_first{-1,-1,-1,-1};
+        for(int g = 0; g < 4; g++) {
+          for(int pos : sel.wxyz_positions[g]) {
+            if(pos < 0 or pos >= N) continue;
+            group[pos] = g;
+            if(group_first[g] == -1 or pos < group_first[g]) group_first[g] = pos;
+          }
+        }
+
+        // Interchangeable positions: same local constraint (label), not in a bracket and in the same suit
+        // group (or both in no group). Swapping the cards of two such positions never changes whether the
+        // hand matches, so we only visit them with increasing cards.
+        // For each position, the previous position of the same class (or -1).
+        sel.in_bracket.resize(N, false);
+        std::vector<int> previous_in_class(N, -1);
+        for(int pos = 0; pos < N; pos++) {
+          if(sel.in_bracket[pos]) continue;
+          for(int q = pos - 1; q >= 0; q--) {
+            if(sel.in_bracket[q] or group[q] != group[pos]) continue;
+            if(sel.local_labels[q] == sel.local_labels[pos]) { previous_in_class[pos] = q; break; }
+          }
+        }
+
+        std::vector<Card> cards(N);
+        std::vector<int> ids(N);
+        uint64_t used = 0;
+        size_t dedup_threshold = std::max<size_t>(2 * found.size(), 1 << 20);
+
+        // Depth first search over positions
+        auto search = [&](auto && self, int pos) -> void {
+          if(pos == N) {
+            for(auto & g : sel.global_constraints)
+              if(not g(cards.data(), N, empty_param)) return;
+            found.push_back(used);
+            // The same combo can be found from several orderings: de-duplicate as we go to bound the memory
+            if(found.size() >= dedup_threshold) {
+              std::sort(found.begin(), found.end());
+              found.erase(std::unique(found.begin(), found.end()), found.end());
+              dedup_threshold = std::max<size_t>(2 * found.size(), 1 << 20);
+            }
+            return;
+          }
+          const int prev = previous_in_class[pos];
+          const int g = group[pos];
+          for(int id : allowed[pos]) {
+            if(used >> id & 1) continue;
+            if(prev >= 0 and id < ids[prev]) continue;
+            Card c(id);
+            // Unspecified suits: same suit within a group, different suits between groups
+            if(g != -1) {
+              const int suit = c.get_suit();
+              if(group_first[g] < pos) {
+                if(cards[group_first[g]].get_suit() != suit) continue;
+              } else {
+                bool clash = false;
+                for(int h = 0; h < 4; h++)
+                  if(h != g and group_first[h] != -1 and group_first[h] < pos and cards[group_first[h]].get_suit() == suit) clash = true;
+                if(clash) continue;
+              }
+            }
+            cards[pos] = c; ids[pos] = id; used |= uint64_t(1) << id;
+            self(self, pos + 1);
+            used &= ~(uint64_t(1) << id);
+          }
+        };
+        search(search, 0);
+      }
+
+    public:
+
+      // Number of combos in the range
+      size_t size() const { return range_masks.size(); }
+
+      // The combos as 52-bit masks (bit i set = Card(i) is in the hand), sorted
+      const std::vector<uint64_t> & get_range_masks() const { return range_masks; }
+
+      // A combo as a string, highest card first (ties broken by suit), e.g. "AsKd"
+      std::string mask_to_string(uint64_t mask) const {
+        std::vector<Card> combo;
+        for(uint64_t m = mask; m; m &= m - 1) combo.push_back(Card(std::countr_zero(m)));
+        UTILS::sort_combo(combo, _ace_high, true);
+        std::string str;
+        for(auto & c : combo) str += c.get_card_string();
+        return str;
       }
 
       std::string get_random_element() const {
-        if(range_vec.size() == 0) throw std::runtime_error("range_vec is empty");
+        if(range_masks.empty()) throw std::runtime_error("The range is empty");
         // One generator per thread, seeded once (seeding a new mt19937 from random_device on every call is very slow)
         thread_local std::mt19937 gen{std::random_device{}()};
-        std::uniform_int_distribution<size_t> dist(0, range_vec.size() - 1);
-        return range_vec[dist(gen)];
+        std::uniform_int_distribution<size_t> dist(0, range_masks.size() - 1);
+        return mask_to_string(range_masks[dist(gen)]);
       }
 
       void test_selector(const CardSelector & select) {
@@ -1275,8 +1411,23 @@ namespace RANGE {
         }
       }
 
-      auto get_range_vec() { return range_vec; }
-      auto get_range_map() { return range_map; }
+      // All combos as strings, sorted (built on first use and cached; for big ranges prefer get_range_masks())
+      const std::vector<std::string> & get_range_vec() {
+        if(range_vec.size() != range_masks.size()) {
+          range_vec.clear();
+          range_vec.reserve(range_masks.size());
+          for(uint64_t mask : range_masks) range_vec.push_back(mask_to_string(mask));
+          std::sort(range_vec.begin(), range_vec.end());
+        }
+        return range_vec;
+      }
+
+      // Kept for compatibility: every combo with count 1 (built on demand)
+      std::map<std::string,int> get_range_map() {
+        std::map<std::string,int> m;
+        for(auto & str : get_range_vec()) m.emplace_hint(m.end(), str, 1);
+        return m;
+      }
   };
 
 }

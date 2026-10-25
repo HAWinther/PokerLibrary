@@ -364,20 +364,52 @@ namespace TESTS {
     }
 
     //=================================================================
-    // 4) Range parsing: number of distinct combos (each combo exactly once)
+    // 4) Range generation: the fast search must give exactly the same combos as the
+    //    brute-force reference (every ordering of every hand), plus a few known counts
     //=================================================================
-    inline void TestRangeCombos() {
-      std::cout << "BruteForce: range combo counts\n";
-      const std::vector<std::pair<std::string,size_t>> cases {
-        {"AA", 6}, {"AA|", 6}, {"AA|As", 3}, {"AA,AK", 22}, {"AxAy,AxKy", 18}, {"AxKx", 4}, {"AK", 16}
+    inline void TestRangeCombos(bool include_four_card_ranges = true) {
+      std::cout << "BruteForce: range generation vs brute-force reference\n";
+      const std::vector<std::pair<std::string,size_t>> counts {
+        {"AA", 6}, {"AA|", 6}, {"AA|As", 3}, {"AA,AK", 22}, {"AxAy,AxKy", 18}, {"AxKx", 4}, {"AK", 16},
+        {"[65~T9]", 80}, {"[T9~65]", 80}, {"[2A~54]", 64}, {"[22+]", 78}
       };
-      for(auto & [range, expected] : cases) {
+      for(auto & [range, expected] : counts) {
         RANGE::GenericRange r;
         r.generate_range(range, 2);
-        auto v = r.get_range_vec();
-        if(v.size() != expected)
-          Fail("Range " + range, "got " + std::to_string(v.size()) + " combos, expected " + std::to_string(expected));
+        if(r.get_range_vec().size() != expected)
+          Fail("Range " + range, "got " + std::to_string(r.get_range_vec().size()) + " combos, expected " + std::to_string(expected));
       }
+
+      std::vector<std::pair<int,std::string>> cases {
+        {2,"AA"}, {2,"AK"}, {2,"AxKx"}, {2,"AxKy"}, {2,"AA,KK,QQ|Ac"}, {2,"KK+"}, {2,"AK+"}, {2,"T+T+"}, {2,"[22+]"},
+        {2,"[65~T9]"}, {2,"[T9~65]"}, {2,"[AK-]"}, {2,"[65-]"}, {2,"{AK}"}, {2,"BB"}, {2,"LL"}, {2,"MM"}, {2,"B*"},
+        {2,"*h*h"}, {2,"A*"}, {2,"Ah*"}, {2,"xx"}, {2,"xy"}, {2,"AxKx,QQ"}, {2,"*"}, {2,"9-9-"}, {2,"AA|AhAs"},
+        {3,"AA*"}, {3,"AxAyKx"}, {3,"[543~987]"}, {3,"[987~543]"}, {3,"{A23}"}, {3,"B*L"}, {3,"AKQ"}, {3,"xxx"},
+        {3,"AxKxQy"}, {3,"[AK2+]"}, {3,"*"}, {3,"xy*"}, {3,"L*x"}, {3,"{AK}x"}
+      };
+      if(include_four_card_ranges) {
+        for(std::string r : {"AA**", "AxAy**", "{A234}", "A2**|Ac", "BBBB", "LLLL", "AxKxQyJy", "xxyy", "[JT98~5432]", "{A23}*", "AA,KK"})
+          cases.push_back({4, r});
+      }
+      for(auto & [N, range] : cases) {
+        RANGE::GenericRange fast, reference;
+        fast.generate_range(range, N);
+        auto expected = reference.generate_range_reference(range, N);
+        if(fast.get_range_vec() != expected)
+          Fail("Range " + range + " N=" + std::to_string(N), "fast generator gives " + std::to_string(fast.get_range_vec().size())
+              + " combos, reference " + std::to_string(expected.size()));
+      }
+
+      // Calling generate_range again on the same object replaces the range
+      RANGE::GenericRange r;
+      r.generate_range("AA", 2);
+      r.generate_range("KK", 2);
+      if(r.get_range_vec().size() != 6 or r.get_range_vec()[0][0] != 'K') Fail("Range regenerate", "old range was not replaced");
+
+      // Invalid spans are rejected instead of silently dropping hands
+      bool threw = false;
+      try { RANGE::GenericRange bad; bad.generate_range("[A2~54]", 2); } catch(std::runtime_error &) { threw = true; }
+      if(not threw) Fail("Range [A2~54]", "inconsistent span was accepted");
       std::cout << "BruteForce: range tests passed\n";
     }
 

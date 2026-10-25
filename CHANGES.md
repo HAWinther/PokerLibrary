@@ -40,3 +40,35 @@ Omaha high runs at about 1.5 M hands/s (the old, incorrect version ran at about 
 - Free functions and globals are `inline`, so the library can be included from more than one `.cpp` file.
 - Fixed invalid test cases that used the same card twice; re-enabled the straight-flush and 6-card Omaha tests.
   Corrected 5 Omaha expected values that encoded the old bugs.
+
+# Range generation rewrite
+
+`GenericRange::generate_range` no longer builds every ordering of every N-card hand
+(6.5 million vectors and about 370 MB for N=4; impossible for N=5 or 6). It now does a depth-first
+search over the positions, trying only the cards each position allows. It checks the `w/x/y/z` suit
+groups while placing cards, and visits interchangeable positions in increasing order only, so each hand
+is found once. The output is identical to the old generator: `TestsBruteForce.h` compares the two on 52
+range strings, using the old algorithm kept as `generate_range_reference()`.
+
+| Range | Old | New |
+|---|---|---|
+| 4 cards, `AA**`, `{A234}`, `AxKx**`, ... | 0.6-0.9 s, ~370 MB | < 0.01 s, ~1 MB |
+| 4 cards, `*` (all 270,725 hands) | 1.9 s | 0.03 s |
+| 5 cards, `*` (all 2,598,960 hands) | not feasible | 0.5 s, 55 MB |
+| 6 cards, `AA****` (1.2 M combos) | not feasible | 0.2 s, 29 MB |
+| 6 cards, `xxyyzz` (1.9 M combos) | not feasible | 2.0 s, 64 MB |
+
+## Storage / API
+- Combos are stored as 52-bit card masks: `get_range_masks()`, `size()`, `mask_to_string()`.
+- `get_random_element()` still returns the hand string (same format as before).
+- `get_range_vec()` now returns a `const&` and builds the strings on first use. `get_range_map()` is built
+  on demand, and every count is 1. Before, the count was the number of card orderings that matched,
+  which nothing used.
+
+## Range bugs fixed
+- Spans written high-to-low, like `[T9~65]`, `[AK~QJ]` or `[987~543]`, silently gave an **empty** range.
+  Both directions now work and give the same result.
+- Spans where the cards move by different numbers of steps, like `[A2~54]` (A->5 is 4 steps, 2->4 is 2),
+  silently dropped hands (48 of 64). They now throw an error explaining the problem; `[2A~54]` gives A2, 32, 43, 54.
+- Calling `generate_range` twice on the same object merged the new range into the old one. It now replaces it.
+- Removed the debug printing that ran on every span (`For {..} pos = ...` and the rank dumps).
