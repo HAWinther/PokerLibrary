@@ -5,6 +5,10 @@
 #include <iostream>
 #include <vector>
 #include <cassert>
+#include <cmath>
+#include <memory>
+#include <stdexcept>
+#include <string>
 
 #include "Deck.h"
 #include "Player.h"
@@ -338,15 +342,6 @@ namespace GAME {
           return players[iplayer].get_hand_ranking(); 
         }
 
-        std::vector<int> get_hand_rankings() {
-          std::vector<int> rank(players.size());
-          for(int i = 0; i < rank.size(); i++) {
-            auto r = players[i].get_hand_ranking();
-            rank[i] = r.ranking;
-          }
-          return rank;
-        }
-
         void determine_player_share_of_pot_low(bool print){
 
           // Init
@@ -454,12 +449,12 @@ namespace GAME {
           // Check if high/low hands exists (if the game allows it and if qualifiers are met)
           has_low = false, has_high = false;
           for(int i = 0; i < nplayers; i++) {
-            if(eval.has_low(players[i].get_hand_ranking())) {
+            if(players[i].has_cards() and eval.has_low(players[i].get_hand_ranking())) {
               has_low = true; break;
             }
           }
           for(int i = 0; i < nplayers; i++) {
-            if(eval.has_high(players[i].get_hand_ranking())) {
+            if(players[i].has_cards() and eval.has_high(players[i].get_hand_ranking())) {
               has_high = true; break;
             }
           }
@@ -496,6 +491,7 @@ namespace GAME {
           // Another option here is to let the best hand (that did not meet the qualifier win)
           if( (not has_low) and (not has_high) ) {
 
+#ifdef DEBUG_GAME
             std::cout << "No qualifying hand. High hand backup: \n";
             for(int i = 0; i < nplayers; i++) {
               std::cout << "Player " << i << " ";
@@ -503,9 +499,13 @@ namespace GAME {
               std::cout << "High*: " << players[i].get_hand_ranking().hand_rank_high_backup << " ";
               std::cout << "Low:   " << players[i].get_hand_ranking().hand_rank_low << "\n";
             }
+#endif
 
+            // Split equally between the players still in the hand
+            int nactive = 0;
+            for(int i = 0; i < nplayers; i++) nactive += players[i].has_cards();
             for(int i = 0; i < nplayers; i++) {
-              player_share_of_pot[i] += 1.0/double(nplayers);
+              if(players[i].has_cards()) player_share_of_pot[i] += 1.0/double(nactive);
             }
           }
 
@@ -542,7 +542,6 @@ namespace GAME {
             std::cout << "=======================================\n\n";
           }
 
-          if(player_share_of_pot[0] > 1.0 or player_share_of_pot[1] > 1.0) exit(1);
         }
 
         bool has_cards(int iplayer) const { return players[iplayer].has_cards(); }

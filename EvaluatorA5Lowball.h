@@ -5,6 +5,8 @@
 #include <iostream>
 #include <cassert>
 
+#include <iomanip>
+#include <iostream>
 #include "Evaluator.h"
 #include "BitOPS.h"
 #include "Card.h"
@@ -16,7 +18,7 @@ namespace EVALUATORS {
     enum HandRankingA5 {
       LOW_CARD = 2*n_bits_per_block_ranking, ONE_PAIR, TWO_PAIR, TRIPS, FULL_HOUSE, QUADS
     };
-    std::vector<std::string> HandRankingA5Labels {
+    inline std::vector<std::string> HandRankingA5Labels {
       "LOW_CARD",
         "ONE_PAIR",
         "TWO_PAIR",
@@ -25,7 +27,7 @@ namespace EVALUATORS {
         "QUADS"
     };
 
-    RANKING_TYPE ComputeRankingA5Lowball(const Card *cs, int n, int qualifier = Card::NRANKS+1) {
+    inline RANKING_TYPE ComputeRankingA5Lowball(const Card *cs, int n, int qualifier = Card::NRANKS+1) {
       RANKING_TYPE hand_ranking = 0;
       RANKING_TYPE hand_ranking_no_qualifier = -1;
 
@@ -151,7 +153,7 @@ namespace EVALUATORS {
       return 0;
     }
 
-    std::string HandEvaluationToStringA5Lowball(RANKING_TYPE ranking) {
+    inline std::string HandEvaluationToStringA5Lowball(RANKING_TYPE ranking) {
       RANKING_TYPE block_mask = (1 << (n_bits_per_block_ranking)) - 1;
       RANKING_TYPE lowest_bits = ranking & block_mask;
       RANKING_TYPE middle_bits = (ranking & (block_mask << n_bits_per_block_ranking)) >> n_bits_per_block_ranking;;
@@ -246,7 +248,7 @@ namespace TESTS {
 
   namespace A5Lowball {
 
-    void TestA5Evaluator() {
+    inline void TestA5Evaluator() {
 
       std::cout << "\n===============================================================\n";
       std::cout << "Running A5 lowball evaluator tests\n";

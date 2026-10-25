@@ -3,6 +3,8 @@
 #include <iostream>
 #include <vector>
 #include <random>
+#include <algorithm>
+#include <stdexcept>
 
 #include "Card.h"
 
@@ -19,8 +21,8 @@ namespace CARDS {
       std::vector<Card> discards;
 
       std::random_device rd;
-#ifdef USG_PCG
-      pcg32 g(pcg_extras::seed_seq_from<std::random_device>{});
+#ifdef USE_PCG
+      pcg32 g{pcg_extras::seed_seq_from<std::random_device>{}};
 #else
 #ifdef SEED
       std::mt19937 g{SEED};

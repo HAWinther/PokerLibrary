@@ -5,6 +5,9 @@
 #include <iostream>
 #include <iomanip>
 #include <cassert>
+#include <algorithm>
+#include <utility>
+#include <vector>
 
 #include "Evaluator.h"
 #include "BitOPS.h"
@@ -28,7 +31,7 @@ namespace EVALUATORS {
       QUADS, 
       STRAIGHT_FLUSH
     };
-    std::vector<std::string> HandRankingHighLabels {
+    inline std::vector<std::string> HandRankingHighLabels {
       "HIGH_CARD", 
         "ONE_PAIR", 
         "TWO_PAIR", 
@@ -43,7 +46,7 @@ namespace EVALUATORS {
     // We check for a flush and return the ranks in the flush suit. 0 means no flush is found
     // We don't care about storing the specific suit of the flush as this is irrelevant
     // We also implicitly assume here that there can only be *1* possible flush (i.e. n < 10)
-    CARD_TYPE LocateFlush(const Card * cs, int n, bool ace_is_high = true) {
+    inline CARD_TYPE LocateFlush(const Card * cs, int n, bool ace_is_high = true) {
       static_assert(NCARDS_PER_HAND == 5);
       assert(n < 2 * NCARDS_PER_HAND);
 
@@ -81,41 +84,51 @@ namespace EVALUATORS {
       return 0;
     }
 
-    // Locate the *largest* possible straight by doing a sliding window search
+    // Locate the *largest* possible straight in a set of rank bits (ace in bit 0) by doing a sliding window search
     // 0 means no str8 is found
-    CARD_TYPE LocateStraight(const Card *cs, int n, bool ace_is_high = true, bool ace_is_low = true) {
+    inline CARD_TYPE LocateStraightInRankBits(CARD_TYPE rank_bits, bool ace_is_high = true, bool ace_is_low = true) {
       static_assert(NCARDS_PER_HAND == 5);
-      CARD_TYPE rank_bits = combine_rank_bits(cs,n);
 
       // Deal with the cases of A2345 and TJQKA being allowed straights
-      bool has_ace = rank_bits % 2;
-      rank_bits += not has_ace ? 0 : ( (1 << (Card::NRANKS)) * ace_is_high - 1 * (1-ace_is_low) );
+      const bool has_ace = rank_bits & 1;
+      if(has_ace) {
+        if(ace_is_high) rank_bits |= (CARD_TYPE(1) << Card::NRANKS);
+        if(not ace_is_low) rank_bits &= ~CARD_TYPE(1);
+      }
 
       // Make the masks for A2345 and TJQKA
       const CARD_TYPE mask_ace_to_five = (1+2+4+8+16);
       CARD_TYPE mask = mask_ace_to_five << (Card::NRANKS - NCARDS_PER_HAND + 1);
 
       // Do a sliding window search where we start with TJQKA (00111110...0) and end up with A2345 (00...011111)
+      // If the window has k cards missing then no window shifted down by less than k can be complete
       while(mask >= mask_ace_to_five) {
-        // Compute the overlap with the mask and count how bit it is 
         CARD_TYPE overlap = mask & rank_bits;
         int count = BitOPS::count_set_bits(overlap);
         if(count == NCARDS_PER_HAND) return mask;
-        // Shift the mask down
         mask >>= (NCARDS_PER_HAND - count);
       }
       return 0;
     }
 
+    // Locate the *largest* possible straight among the cards
+    // 0 means no str8 is found
+    inline CARD_TYPE LocateStraight(const Card *cs, int n, bool ace_is_high = true, bool ace_is_low = true) {
+      return LocateStraightInRankBits(combine_rank_bits(cs,n), ace_is_high, ace_is_low);
+    }
+
     // Locate the *largest* possible straight-draw by doing a sliding window search
     // The return-value is the longest streak we have (i.e. 5 means we found a straight)
-    int LocateStraightDraw(const Card *cs, int n, bool ace_is_high = true, bool ace_is_low = true) {
+    inline int LocateStraightDraw(const Card *cs, int n, bool ace_is_high = true, bool ace_is_low = true) {
       static_assert(NCARDS_PER_HAND == 5);
       CARD_TYPE rank_bits = combine_rank_bits(cs,n);
 
       // Deal with the cases of A2345 and TJQKA being allowed straights
-      bool has_ace = rank_bits % 2;
-      rank_bits += has_ace ? 0 : ( (1 << (Card::NRANKS+1)) * ace_is_high - (1-ace_is_low) ) ;
+      const bool has_ace = rank_bits & 1;
+      if(has_ace) {
+        if(ace_is_high) rank_bits |= (CARD_TYPE(1) << Card::NRANKS);
+        if(not ace_is_low) rank_bits &= ~CARD_TYPE(1);
+      }
 
       // Make the masks for A2345 and TJQKA
       const CARD_TYPE mask_ace_to_five = (1+2+4+8+16);
@@ -135,7 +148,7 @@ namespace EVALUATORS {
       return longest;
     }
 
-    int LongestFlushDraw(const Card * cs, int n) {
+    inline int LongestFlushDraw(const Card * cs, int n) {
       auto suit_count = get_suit_count(cs, n);
       int longest = 0;
       for(int i = 0; i < Card::NSUITS; i++) {
@@ -146,20 +159,20 @@ namespace EVALUATORS {
 
     // Locates the *largest* possible straight flush
     // 0 means no str8-flush is found
-    // Assumes we can only have a straight flush in one suit (i.e. 2s3s4s5s6s and 4h5h6h7h8h is not possible)
-    CARD_TYPE LocateStraightFlush(const Card *cs, int n, bool ace_is_high = true, bool ace_is_low = true) {
-      assert(n < 2 * NCARDS_PER_HAND);
+    // The straight must be made from cards of the *same* suit (the flush suit)
+    inline CARD_TYPE LocateStraightFlush(const Card *cs, int n, bool ace_is_high = true, bool ace_is_low = true) {
       auto rank_bits = combine_rank_bits_per_suit(cs,n);
+      CARD_TYPE best = 0;
       for(int i = 0; i < Card::NSUITS; i++) {
         if(BitOPS::count_set_bits(rank_bits[i]) >= NCARDS_PER_HAND)
-          return LocateStraight(cs, n, ace_is_high, ace_is_low);
+          best = std::max(best, LocateStraightInRankBits(rank_bits[i], ace_is_high, ace_is_low));
       }
-      return 0;
+      return best;
     }
 
     // Compute the hand-ranking
     // For the return value a larger value always means a better hand
-    RANKING_TYPE ComputeRankingHigh(const Card *cs, int n, bool ace_is_high = true, bool ace_is_low = true) {
+    inline RANKING_TYPE ComputeRankingHigh(const Card *cs, int n, bool ace_is_high = true, bool ace_is_low = true) {
       RANKING_TYPE ranking{};
       const int shift = n_bits_per_block_ranking;
       constexpr bool verbose = not true;
@@ -258,7 +271,114 @@ namespace EVALUATORS {
       }
     }
 
-    std::string HandEvaluationToStringHighPoker(RANKING_TYPE ranking) {
+    //============================================================
+    // Fast 5-card high evaluator (table driven).
+    //
+    // Returns exactly the same value as ComputeRankingHigh(cs, 5, true, ace_is_low) - the tables are
+    // built *from* ComputeRankingHigh at first use, and TestsBruteForce.h checks all 2,598,960 hands.
+    // A 5-card hand is described by three numbers that can be combined from partial hands
+    // (useful for Omaha where we combine 2 hole cards with 3 board cards):
+    //   rank_bits : OR of the rank bits         (5 bits set <=> no pairs)
+    //   suit_bits : AND of the suit bits        (non-zero <=> flush)
+    //   product   : product of a prime per rank (identifies the rank multiset when there are pairs)
+    //============================================================
+    struct PartialHand {
+      CARD_TYPE rank_bits{0};
+      CARD_TYPE suit_bits{~CARD_TYPE(0)};
+      uint32_t product{1};
+    };
+
+    inline constexpr std::array<uint32_t, Card::NRANKS> RANK_PRIMES{2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41};
+
+    inline PartialHand MakePartialHand(const Card *cs, int n) {
+      PartialHand p;
+      for(int i = 0; i < n; i++) {
+        p.rank_bits |= cs[i].get_rank_bits();
+        p.suit_bits &= cs[i].get_suit_bits();
+        p.product *= RANK_PRIMES[cs[i].get_rank()];
+      }
+      return p;
+    }
+
+    inline PartialHand CombinePartialHands(const PartialHand & a, const PartialHand & b) {
+      return {CARD_TYPE(a.rank_bits | b.rank_bits), CARD_TYPE(a.suit_bits & b.suit_bits), a.product * b.product};
+    }
+
+    struct FiveCardTables {
+      static constexpr int NBITS = 1 << Card::NRANKS;
+      std::vector<RANKING_TYPE> flush, unique;                    // indexed by rank_bits (5 distinct ranks)
+      // Paired hands: open-addressing hash table on the prime product (4888 entries, load factor ~0.3)
+      static constexpr int HASH_BITS = 14;
+      std::vector<uint32_t> paired_key;
+      std::vector<RANKING_TYPE> paired_value;
+      static uint32_t hash_slot(uint32_t product) { return (product * 2654435761u) >> (32 - HASH_BITS); }
+
+      explicit FiveCardTables(bool ace_is_low) : flush(NBITS, 0), unique(NBITS, 0),
+          paired_key(1 << HASH_BITS, 0), paired_value(1 << HASH_BITS, 0) {
+        // 5 distinct ranks: one flush and one non-flush representative per rank set
+        for(int bits = 0; bits < NBITS; bits++) {
+          if(std::popcount(unsigned(bits)) != NCARDS_PER_HAND) continue;
+          std::array<Card, NCARDS_PER_HAND> suited, offsuit;
+          int k = 0;
+          for(int r = 0; r < Card::NRANKS; r++) {
+            if(not (bits >> r & 1)) continue;
+            suited[k] = Card(r, Card::SPADES);
+            offsuit[k] = Card(r, k == 0 ? Card::HEARTS : Card::SPADES);
+            k++;
+          }
+          flush[bits] = ComputeRankingHigh(suited.data(), NCARDS_PER_HAND, true, ace_is_low);
+          unique[bits] = ComputeRankingHigh(offsuit.data(), NCARDS_PER_HAND, true, ace_is_low);
+        }
+        // Hands with at least one pair (suits can't matter: no flush possible)
+        std::array<int, NCARDS_PER_HAND> r{};
+        for(r[0] = 0; r[0] < Card::NRANKS; r[0]++)
+        for(r[1] = r[0]; r[1] < Card::NRANKS; r[1]++)
+        for(r[2] = r[1]; r[2] < Card::NRANKS; r[2]++)
+        for(r[3] = r[2]; r[3] < Card::NRANKS; r[3]++)
+        for(r[4] = r[3]; r[4] < Card::NRANKS; r[4]++) {
+          std::array<int, Card::NRANKS> count{};
+          bool valid = true, has_pair = false;
+          std::array<Card, NCARDS_PER_HAND> cs;
+          uint32_t product = 1;
+          for(int i = 0; i < NCARDS_PER_HAND; i++) {
+            const int c = count[r[i]]++;
+            if(c >= Card::NSUITS) valid = false;
+            if(c >= 1) has_pair = true;
+            if(valid) cs[i] = Card(r[i], c);   // the i-th copy of a rank gets suit i => all cards distinct
+            product *= RANK_PRIMES[r[i]];
+          }
+          if(not valid or not has_pair) continue;
+          uint32_t slot = hash_slot(product);
+          while(paired_key[slot] != 0) slot = (slot + 1) & ((1 << HASH_BITS) - 1);
+          paired_key[slot] = product;
+          paired_value[slot] = ComputeRankingHigh(cs.data(), NCARDS_PER_HAND, true, ace_is_low);
+        }
+      }
+
+      RANKING_TYPE lookup(const PartialHand & p) const {
+        if(std::popcount(p.rank_bits) == NCARDS_PER_HAND)
+          return p.suit_bits ? flush[p.rank_bits] : unique[p.rank_bits];
+        uint32_t slot = hash_slot(p.product);
+        while(paired_key[slot] != p.product) {
+          assert(paired_key[slot] != 0); // every valid 5-card product is in the table
+          slot = (slot + 1) & ((1 << HASH_BITS) - 1);
+        }
+        return paired_value[slot];
+      }
+    };
+
+    // ace_is_low = true: A2345 is a straight (normal high poker). false: 2-7 lowball ordering.
+    inline const FiveCardTables & GetFiveCardTables(bool ace_is_low) {
+      static const FiveCardTables tables_ace_low(true);    // thread-safe one-time initialisation
+      static const FiveCardTables tables_no_wheel(false);
+      return ace_is_low ? tables_ace_low : tables_no_wheel;
+    }
+
+    inline RANKING_TYPE FastRankingHigh5(const Card *cs, bool ace_is_low = true) {
+      return GetFiveCardTables(ace_is_low).lookup(MakePartialHand(cs, NCARDS_PER_HAND));
+    }
+
+    inline std::string HandEvaluationToStringHighPoker(RANKING_TYPE ranking) {
       RANKING_TYPE block_mask = (1 << (n_bits_per_block_ranking)) - 1;
       RANKING_TYPE lowest_bits = ranking & block_mask;
       RANKING_TYPE middle_bits = (ranking & (block_mask << n_bits_per_block_ranking)) >> n_bits_per_block_ranking;;
@@ -388,7 +508,7 @@ namespace TESTS {
 
   namespace HighPoker {
 
-    void TestEvaluatorHigh() {
+    inline void TestEvaluatorHigh() {
 
       std::cout << "\n===============================================================\n";
       std::cout << "Running evaluator high tests\n";

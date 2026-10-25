@@ -7,9 +7,11 @@
 #include "EvaluatorOmaha.h"
 #include "EvaluatorBadugi.h"
 #include "EvaluatorHighLow.h"
+#include "TestsBruteForce.h"
 
 namespace TESTS {
-  void RunAllTests() {
+  // The brute-force tests take ~10 seconds at -O2; pass false to run only the fast hand-written tests
+  inline void RunAllTests(bool run_brute_force_tests = true) {
     Omaha::TestOmahaEvaluator();
     Omaha::TestOmahaLowEvaluator();
     DueceToSevenLowball::Test27Evaluator();
@@ -17,6 +19,7 @@ namespace TESTS {
     A5Lowball::TestA5Evaluator();
     Badugi::TestBadugiEvaluator();
     HighLow::TestEvaluatorArchie66();
+    if(run_brute_force_tests) BruteForce::RunBruteForceTests();
   }
 }
 

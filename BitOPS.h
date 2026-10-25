@@ -4,6 +4,10 @@
 #include <cstdint>
 #include <algorithm>  
 #include <numeric>
+#include <cassert>
+#include <limits>
+#include <stdexcept>
+#include <string>
 
 namespace BitOPS {
 
@@ -25,11 +29,8 @@ namespace BitOPS {
 
   template<typename T>
     unsigned int get_highest_set_bit_index(T value) {
-      unsigned int count = 0;
-      while (value >>= 1) {
-        count++;
-      }
-      return count;
+      // Index of the highest set bit (0 if value == 0, as before)
+      return value == 0 ? 0 : static_cast<unsigned int>(std::bit_width(value) - 1);
     }
 
   // Create a string with the bit-respresentation of the number
@@ -55,7 +56,7 @@ namespace BitOPS {
     assert(n_present >= n);
     while(n_present > n) {
       auto index = std::countr_zero(c);
-      c &= ~(1 << index);
+      c &= ~(T(1) << index);
       n_present--;
     }
     return c;
@@ -70,7 +71,7 @@ namespace BitOPS {
     T result = 0;
     for(int i = 0; i < n; i++) {
       auto index = get_highest_set_bit_index(c);
-      T v = (1 << index);
+      T v = (T(1) << index);
       c &= ~v;
       result |= v;
     }
@@ -84,7 +85,7 @@ namespace BitOPS {
     T result = 0;
     for(int i = 0; i < n; i++) {
       auto index = get_lowest_set_bit_index(c);
-      T v = (1 << index);
+      T v = (T(1) << index);
       c &= ~v;
       result |= v;
     }
@@ -100,7 +101,7 @@ namespace BitOPS {
     T result = 0;
     for(int i = 0; i < n; i++) {
       auto index = get_lowest_set_bit_index(c);
-      T v = (1 << index);
+      T v = (T(1) << index);
       c &= ~v;
       result |= v;
     }
@@ -112,17 +113,17 @@ namespace BitOPS {
     static_assert(not std::numeric_limits<T>::is_signed);
     if(rank_bits == 0) throw std::runtime_error("Cannot remove lowest bit on number = 0");
     auto index = get_lowest_set_bit_index(rank_bits);
-    rank_bits &= ~(1 << index);
-    return (1 << index);
+    rank_bits &= ~(T(1) << index);
+    return (T(1) << index);
   }
 
   template<typename T>
   T remove_highest_set_bit_and_return_value(T & rank_bits) {
     static_assert(not std::numeric_limits<T>::is_signed);
-    if(rank_bits == 0) throw std::runtime_error("Cannot remove lowest bit on number = 0");
+    if(rank_bits == 0) throw std::runtime_error("Cannot remove highest bit on number = 0");
     auto index = get_highest_set_bit_index(rank_bits);
-    rank_bits -= (1 << index);
-    return (1 << index);
+    rank_bits -= (T(1) << index);
+    return (T(1) << index);
   }
 }
 

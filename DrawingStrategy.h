@@ -5,6 +5,8 @@
 #include <vector>
 #include <iostream>
 #include <cassert>
+#include <algorithm>
+#include <memory>
 
 #include "Card.h"
 
@@ -32,7 +34,7 @@ namespace STRATEGY {
       virtual ~DrawingStrategy() {}
   };
 
-  static std::shared_ptr<DrawingStrategy> EmptyDrawingStrategy = std::make_shared<DrawingStrategy>();
+  inline std::shared_ptr<DrawingStrategy> EmptyDrawingStrategy = std::make_shared<DrawingStrategy>();
 
   class DrawingStrategyBadugiFiducial : public DrawingStrategy {
     public:

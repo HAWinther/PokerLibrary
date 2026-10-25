@@ -5,6 +5,8 @@
 #include <iostream>
 #include <cassert>
 
+#include <iomanip>
+#include <iostream>
 #include "Evaluator.h"
 #include "BitOPS.h"
 #include "Card.h"
@@ -20,7 +22,7 @@ namespace EVALUATORS {
       ONE_DUGI
     };
 
-    std::vector<std::string> HandRankingBadugiLabels {
+    inline std::vector<std::string> HandRankingBadugiLabels {
       "BADUGI",
         "3-DUGI",
         "2-DUGI",
@@ -30,7 +32,7 @@ namespace EVALUATORS {
     //===============================================================================
     // Locate badugis for 4 or 5 card hands
     //===============================================================================
-    CARD_TYPE FindBadugi(const Card * cs, int n, bool ace_high = false) {
+    inline CARD_TYPE FindBadugi(const Card * cs, int n, bool ace_high = false) {
       assert(n == 4 or n == 5);
 
       // Fetch the ranks for each suit
@@ -111,14 +113,14 @@ namespace EVALUATORS {
       return selected_ranks | lowest_rank_bit | std::min(next_lowest_rank_bit1, next_lowest_rank_bit2);
     }
 
-    RANKING_TYPE ComputeRankingBadugi(const Card *cs, int n, bool ace_high) {
+    inline RANKING_TYPE ComputeRankingBadugi(const Card *cs, int n, bool ace_high) {
       auto result = FindBadugi(cs, n, ace_high);
       int count = BitOPS::count_set_bits(result);
       assert(count >= 1 and count <= 4);
       return ( RANKING_TYPE(1) << (n_bits_per_block_ranking + (4-count)) ) | RANKING_TYPE(result);
     }
 
-    std::string HandEvaluationToStringBadugi(RANKING_TYPE ranking) {
+    inline std::string HandEvaluationToStringBadugi(RANKING_TYPE ranking) {
       RANKING_TYPE block_mask = (1 << (n_bits_per_block_ranking)) - 1;
       CARD_TYPE ranks = ranking & block_mask;
       int ncards = BitOPS::count_set_bits(ranks);
@@ -186,7 +188,7 @@ namespace TESTS {
 
   namespace Badugi {
 
-    void TestBadugiEvaluator() {
+    inline void TestBadugiEvaluator() {
 
       std::cout << "\n===============================================================\n";
       std::cout << "Running badugi tests\n";

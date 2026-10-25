@@ -4,6 +4,8 @@
 #include <array>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
+#include <string>
 
 #include "Evaluator.h"
 #include "DrawingStrategy.h"
@@ -76,8 +78,9 @@ namespace PLAYERS {
         }
 
         void print_hand() const {
+          // Only print the cards that have been dealt (undealt/folded slots hold an empty Card)
           std::cout << "Hand [ ";
-          for(int i = 0; i < NCARDS; i++) {
+          for(int i = 0; i < cards_dealt; i++) {
             std::cout << cards[i].get_card_string() << " ";
           }
           std::cout << "]\n";
@@ -86,7 +89,7 @@ namespace PLAYERS {
         std::string get_hand_string() const {
           std::string hand;
           hand.reserve(2 * NCARDS);
-          for(int i = 0; i < NCARDS; i++) {
+          for(int i = 0; i < cards_dealt; i++) {
             hand += cards[i].get_card_string();
           }
           return hand;

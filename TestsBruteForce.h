@@ -1,0 +1,396 @@
+#ifndef TESTS_BRUTEFORCE_HEADER
+#define TESTS_BRUTEFORCE_HEADER
+
+//=====================================================================================
+// Brute-force regression tests for the evaluators.
+//
+// 1) Exhaustive 5-card tests: every one of the 2,598,960 five-card hands is ranked by
+//    a simple, independent reference evaluator (written from the rules, sharing no code
+//    with the library) and we check that the library orders all hands identically
+//    (same winner, same ties). Badugi is checked exhaustively for 4 and 5 cards.
+//
+// 2) Random "best legal 5-card hand" tests: for 6/7-card games, Omaha (2 from hand +
+//    3 from board, 4-6 hole cards, 3-5 board cards) and the hi/lo evaluators we compare
+//    the library to the best over all legal 5-card subsets, ranked by the (now verified)
+//    5-card evaluator.
+//
+// 3) An end-to-end equity check: Monte Carlo ComputeEquity vs exact enumeration.
+//
+// Every test throws std::runtime_error with the offending hand on failure.
+//=====================================================================================
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstdint>
+#include <iostream>
+#include <random>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "Card.h"
+#include "EvaluatorHigh.h"
+#include "EvaluatorA5Lowball.h"
+#include "Evaluator27Lowball.h"
+#include "EvaluatorOmaha.h"
+#include "EvaluatorBadugi.h"
+#include "EvaluatorHighLow.h"
+#include "Useful.h"
+
+namespace TESTS {
+  namespace BruteForce {
+
+    using CARDS::Card;
+    using EVALUATORS::RANKING_TYPE;
+
+    //=================================================================
+    // Small helpers
+    //=================================================================
+    inline std::string HandString(const Card *cs, int n) {
+      std::string s;
+      for(int i = 0; i < n; i++) s += cs[i].get_card_string() + (i + 1 < n ? " " : "");
+      return s;
+    }
+
+    inline void Fail(const std::string & test, const std::string & msg) {
+      throw std::runtime_error("Test Failed: BruteForce::" + test + " : " + msg);
+    }
+
+    // Value of a card for the reference evaluators: 2..14 with the ace high, 1..13 with the ace low
+    inline int RefValue(const Card & c, bool ace_high) {
+      const int r = c.get_rank(); // 0 = A, 1 = 2, ..., 12 = K
+      if(r == 0) return ace_high ? 14 : 1;
+      return r + 1;
+    }
+
+    // Groups the card values by multiplicity: sorted by (count desc, value desc)
+    // e.g. K K 7 7 2 -> {(2,13),(2,7),(1,2)}
+    inline std::vector<std::pair<int,int>> RefGroups(const std::array<int,5> & v) {
+      std::array<int,15> count{};
+      for(int x : v) count[x]++;
+      std::vector<std::pair<int,int>> g;
+      for(int x = 14; x >= 1; x--) if(count[x] > 0) g.push_back({count[x], x});
+      std::stable_sort(g.begin(), g.end(), [](auto & a, auto & b){ return a.first > b.first; });
+      return g;
+    }
+
+    // Packs a category and up to 5 tie-break values into an integer (lexicographic order)
+    inline uint64_t RefPack(int category, const std::vector<int> & tiebreak) {
+      uint64_t key = category;
+      for(int i = 0; i < 5; i++) key = key * 16 + (i < int(tiebreak.size()) ? tiebreak[i] : 0);
+      return key;
+    }
+
+    //=================================================================
+    // Reference evaluator: 5-card high poker (larger key = better hand)
+    // wheel_is_straight = false gives the 2-7 lowball ordering (A is only high, A2345 is no straight)
+    //=================================================================
+    inline uint64_t RefHigh5(const Card *cs, bool wheel_is_straight) {
+      std::array<int,5> v;
+      for(int i = 0; i < 5; i++) v[i] = RefValue(cs[i], true);
+      bool flush = true;
+      for(int i = 1; i < 5; i++) flush = flush and cs[i].get_suit() == cs[0].get_suit();
+      auto g = RefGroups(v);
+      int straight_top = 0;
+      if(g.size() == 5) {
+        std::array<int,5> s = v;
+        std::sort(s.begin(), s.end());
+        if(s[4] - s[0] == 4) straight_top = s[4];
+        else if(wheel_is_straight and s[0] == 2 and s[1] == 3 and s[2] == 4 and s[3] == 5 and s[4] == 14) straight_top = 5;
+      }
+      std::vector<int> tb;
+      for(auto & p : g) tb.push_back(p.second);
+      if(straight_top and flush)              return RefPack(8, {straight_top});
+      if(g[0].first == 4)                     return RefPack(7, tb);
+      if(g[0].first == 3 and g[1].first == 2) return RefPack(6, tb);
+      if(flush)                               return RefPack(5, tb);
+      if(straight_top)                        return RefPack(4, {straight_top});
+      if(g[0].first == 3)                     return RefPack(3, tb);
+      if(g[0].first == 2 and g[1].first == 2) return RefPack(2, tb);
+      if(g[0].first == 2)                     return RefPack(1, tb);
+      return RefPack(0, tb);
+    }
+
+    //=================================================================
+    // Reference evaluator: 5-card A-5 lowball (smaller key = better hand)
+    // Straights and flushes don't count, the ace is low.
+    //=================================================================
+    inline uint64_t RefA5Low5(const Card *cs) {
+      std::array<int,5> v;
+      for(int i = 0; i < 5; i++) v[i] = RefValue(cs[i], false);
+      auto g = RefGroups(v);
+      std::vector<int> tb;
+      for(auto & p : g) tb.push_back(p.second);
+      int category = 0;
+      if(g[0].first == 4) category = 5;
+      else if(g[0].first == 3 and g[1].first == 2) category = 4;
+      else if(g[0].first == 3) category = 3;
+      else if(g[0].first == 2 and g[1].first == 2) category = 2;
+      else if(g[0].first == 2) category = 1;
+      return RefPack(category, tb);
+    }
+
+    //=================================================================
+    // Reference evaluator: Badugi with the ace low (smaller key = better hand)
+    // Best = most cards with distinct ranks *and* distinct suits, then the lowest cards
+    // (compared from the highest card down).
+    //=================================================================
+    inline uint64_t RefBadugi(const Card *cs, int n) {
+      uint64_t best = ~uint64_t(0);
+      for(int mask = 1; mask < (1 << n); mask++) {
+        int ranks = 0, suits = 0, size = 0;
+        bool ok = true;
+        for(int i = 0; i < n and ok; i++) {
+          if(not (mask >> i & 1)) continue;
+          const int r = 1 << cs[i].get_rank(), s = 1 << cs[i].get_suit();
+          ok = not (ranks & r) and not (suits & s);
+          ranks |= r; suits |= s; size++;
+        }
+        if(not ok) continue;
+        // Same encoding as the library: category bit (16 + 4 - size), then the rank bits
+        best = std::min(best, (uint64_t(1) << (16 + 4 - size)) | uint64_t(ranks));
+      }
+      return best;
+    }
+
+    //=================================================================
+    // Checks that the library ordering equals the reference ordering
+    // over a list of (reference key, library value) pairs.
+    // lib_larger_is_better / ref_larger_is_better give the direction of each.
+    //=================================================================
+    template<class GETHAND>
+    inline void CheckSameOrdering(const std::string & test, std::vector<std::pair<uint64_t,RANKING_TYPE>> & v,
+        bool same_direction, GETHAND && describe) {
+      std::vector<uint32_t> idx(v.size());
+      for(uint32_t i = 0; i < idx.size(); i++) idx[i] = i;
+      std::sort(idx.begin(), idx.end(), [&](uint32_t a, uint32_t b){ return v[a].first < v[b].first; });
+      for(size_t k = 1; k < idx.size(); k++) {
+        const auto & a = v[idx[k-1]];
+        const auto & b = v[idx[k]];
+        bool ok;
+        if(a.first == b.first) ok = (a.second == b.second);
+        else ok = same_direction ? (a.second < b.second) : (a.second > b.second);
+        if(not ok)
+          Fail(test, "ordering differs from the reference for [" + describe(idx[k-1]) + "] vs [" + describe(idx[k]) + "]");
+      }
+    }
+
+    //=================================================================
+    // 1) Exhaustive tests over all 5-card hands
+    //=================================================================
+    inline void TestExhaustiveFiveCardHands() {
+      std::cout << "BruteForce: exhaustive 5-card tests (2,598,960 hands per evaluator)\n";
+      std::vector<std::array<Card,5>> hands;
+      hands.reserve(2598960);
+      for(int a = 0; a < 52; a++) for(int b = a+1; b < 52; b++) for(int c = b+1; c < 52; c++)
+        for(int d = c+1; d < 52; d++) for(int e = d+1; e < 52; e++)
+          hands.push_back({Card(a), Card(b), Card(c), Card(d), Card(e)});
+      auto describe = [&](uint32_t i){ return HandString(hands[i].data(), 5); };
+
+      std::vector<std::pair<uint64_t,RANKING_TYPE>> v(hands.size());
+
+      // High poker (A2345 is a straight)
+      for(size_t i = 0; i < hands.size(); i++)
+        v[i] = {RefHigh5(hands[i].data(), true), EVALUATORS::HighPoker::ComputeRankingHigh(hands[i].data(), 5, true, true)};
+      CheckSameOrdering("HighPoker 5 cards", v, true, describe);
+
+      // The table-driven fast evaluator must give exactly the same values
+      for(size_t i = 0; i < hands.size(); i++) {
+        const Card *cs = hands[i].data();
+        if(EVALUATORS::HighPoker::FastRankingHigh5(cs, true) != EVALUATORS::HighPoker::ComputeRankingHigh(cs, 5, true, true))
+          Fail("FastRankingHigh5 (ace low)", describe(i));
+        if(EVALUATORS::HighPoker::FastRankingHigh5(cs, false) != EVALUATORS::HighPoker::ComputeRankingHigh(cs, 5, true, false))
+          Fail("FastRankingHigh5 (no wheel)", describe(i));
+      }
+
+      // 2-7 lowball (A is high only, A2345 is no straight). Lower library value = better = lower reference key.
+      for(size_t i = 0; i < hands.size(); i++)
+        v[i] = {RefHigh5(hands[i].data(), false), EVALUATORS::DueceToSevenLowball::ComputeRanking27Lowball(hands[i].data(), 5)};
+      CheckSameOrdering("27Lowball 5 cards", v, true, describe);
+
+      // A-5 lowball, no qualifier (smaller = better for both)
+      for(size_t i = 0; i < hands.size(); i++)
+        v[i] = {RefA5Low5(hands[i].data()), EVALUATORS::A5Lowball::ComputeRankingA5Lowball(hands[i].data(), 5)};
+      CheckSameOrdering("A5Lowball 5 cards", v, true, describe);
+
+      // A-5 lowball with an 8-or-better qualifier: qualifies iff 5 distinct ranks all <= 8,
+      // and a qualifying hand keeps its unqualified value
+      for(size_t i = 0; i < hands.size(); i++) {
+        const Card *cs = hands[i].data();
+        int ranks = 0; bool all_low = true;
+        for(int k = 0; k < 5; k++) { ranks |= 1 << cs[k].get_rank(); all_low = all_low and cs[k].get_rank() < 8; }
+        const bool qualifies = all_low and std::popcount(unsigned(ranks)) == 5;
+        const auto q = EVALUATORS::A5Lowball::ComputeRankingA5Lowball(cs, 5, 8);
+        const auto expected = qualifies ? EVALUATORS::A5Lowball::ComputeRankingA5Lowball(cs, 5) : RANKING_TYPE(-1);
+        if(q != expected) Fail("A5Lowball 8-qualifier", HandString(cs, 5));
+      }
+
+      // Badugi with 5 cards (exact encoding matches the reference)
+      for(size_t i = 0; i < hands.size(); i++) {
+        if(EVALUATORS::Badugi::ComputeRankingBadugi(hands[i].data(), 5, false) != RefBadugi(hands[i].data(), 5))
+          Fail("Badugi 5 cards", describe(i));
+      }
+
+      // Badugi with 4 cards (all 270,725 hands)
+      for(int a = 0; a < 52; a++) for(int b = a+1; b < 52; b++) for(int c = b+1; c < 52; c++) for(int d = c+1; d < 52; d++) {
+        std::array<Card,4> cs{Card(a), Card(b), Card(c), Card(d)};
+        if(EVALUATORS::Badugi::ComputeRankingBadugi(cs.data(), 4, false) != RefBadugi(cs.data(), 4))
+          Fail("Badugi 4 cards", HandString(cs.data(), 4));
+      }
+      std::cout << "BruteForce: exhaustive 5-card tests passed\n";
+    }
+
+    //=================================================================
+    // 2) Random tests against "best legal 5-card hand"
+    //=================================================================
+    inline std::vector<Card> RandomCards(std::mt19937 & rng, int n) {
+      std::array<int,52> deck;
+      for(int i = 0; i < 52; i++) deck[i] = i;
+      std::vector<Card> cs;
+      for(int i = 0; i < n; i++) {
+        std::uniform_int_distribution<int> d(i, 51);
+        std::swap(deck[i], deck[d(rng)]);
+        cs.push_back(Card(deck[i]));
+      }
+      return cs;
+    }
+
+    inline RANKING_TYPE BestHigh(const Card *cs, int n, bool ace_low) {
+      RANKING_TYPE best = 0;
+      EVALUATORS::ForEachCardSubset(cs, n, 5, [&](const Card *f){
+        best = std::max(best, EVALUATORS::HighPoker::ComputeRankingHigh(f, 5, true, ace_low)); });
+      return best;
+    }
+    inline RANKING_TYPE Best27(const Card *cs, int n) {
+      RANKING_TYPE best = RANKING_TYPE(-1);
+      EVALUATORS::ForEachCardSubset(cs, n, 5, [&](const Card *f){
+        best = std::min(best, EVALUATORS::HighPoker::ComputeRankingHigh(f, 5, true, false)); });
+      return best;
+    }
+    inline RANKING_TYPE BestA5(const Card *cs, int n, int qualifier) {
+      RANKING_TYPE best = RANKING_TYPE(-1);
+      EVALUATORS::ForEachCardSubset(cs, n, 5, [&](const Card *f){
+        best = std::min(best, EVALUATORS::A5Lowball::ComputeRankingA5Lowball(f, 5, qualifier)); });
+      return best;
+    }
+
+    inline void TestRandomBestOfSubsets(int ntries = 50000, unsigned seed = 2024) {
+      std::cout << "BruteForce: random best-of-subsets tests (" << ntries << " hands per case)\n";
+      std::mt19937 rng(seed);
+
+      for(int t = 0; t < ntries; t++) {
+        for(int n : {6, 7}) {
+          auto c = RandomCards(rng, n);
+          const std::string h = HandString(c.data(), n);
+          if(EVALUATORS::HighPoker::ComputeRankingHigh(c.data(), n, true, true) != BestHigh(c.data(), n, true)) Fail("HighPoker " + std::to_string(n) + " cards", h);
+          if(EVALUATORS::HighPoker::ComputeRankingHigh(c.data(), n, true, false) != BestHigh(c.data(), n, false)) Fail("HighPoker (no wheel) " + std::to_string(n) + " cards", h);
+          if(EVALUATORS::DueceToSevenLowball::ComputeRanking27Lowball(c.data(), n) != Best27(c.data(), n)) Fail("27Lowball " + std::to_string(n) + " cards", h);
+          if(EVALUATORS::A5Lowball::ComputeRankingA5Lowball(c.data(), n) != BestA5(c.data(), n, Card::NRANKS+1)) Fail("A5Lowball " + std::to_string(n) + " cards", h);
+          if(EVALUATORS::A5Lowball::ComputeRankingA5Lowball(c.data(), n, 8) != BestA5(c.data(), n, 8)) Fail("A5Lowball 8-qualifier " + std::to_string(n) + " cards", h);
+        }
+
+        // Stud8 evaluator class (7 cards, high + 8-or-better low)
+        {
+          auto c = RandomCards(rng, 7);
+          EVALUATORS::HighLow::EvaluatorHighA5Low<8,0> e;
+          auto r = e.compute_hand_ranking(c.data(), 7);
+          if(r.hand_rank_high != BestHigh(c.data(), 7, true) or r.hand_rank_low != BestA5(c.data(), 7, 8))
+            Fail("EvaluatorHighA5Low<8,0> 7 cards", HandString(c.data(), 7));
+        }
+
+        // Omaha (2 from the hand, 3 from the board) for 4-6 hole cards and 3-5 board cards
+        for(int nhole : {4, 5, 6}) {
+          for(int nboard : {3, 4, 5}) {
+            if(nboard != 5 and nhole != 4) continue;
+            auto c = RandomCards(rng, nhole + nboard);
+            const Card *hole = c.data(), *board = c.data() + nhole;
+            RANKING_TYPE best_high = 0, best_low = RANKING_TYPE(-1), best_low_nq = RANKING_TYPE(-1);
+            EVALUATORS::ForEachHoleBoardCombination(hole, nhole, board, nboard, 2, [&](const Card *f){
+              best_high = std::max(best_high, EVALUATORS::HighPoker::ComputeRankingHigh(f, 5, true, true));
+              best_low = std::min(best_low, EVALUATORS::A5Lowball::ComputeRankingA5Lowball(f, 5, 8));
+              best_low_nq = std::min(best_low_nq, EVALUATORS::A5Lowball::ComputeRankingA5Lowball(f, 5));
+            });
+            const std::string h = "hand " + HandString(hole, nhole) + " | board " + HandString(board, nboard);
+            if(EVALUATORS::Omaha::ComputeRankingOmaha(hole, nhole, board, nboard) != best_high) Fail("Omaha high", h);
+            if(EVALUATORS::Omaha::ComputeRankingOmahaLow(hole, nhole, board, nboard, 8) != best_low) Fail("Omaha low (8)", h);
+            if(EVALUATORS::Omaha::ComputeRankingOmahaLow(hole, nhole, board, nboard, Card::NRANKS+1) != best_low_nq) Fail("Omaha low (no qualifier)", h);
+          }
+        }
+      }
+      std::cout << "BruteForce: random best-of-subsets tests passed\n";
+    }
+
+    //=================================================================
+    // 3) End-to-end: Monte Carlo equity (Game + Deck + evaluator) vs exact enumeration
+    //=================================================================
+    inline double ExactHoldemEquity(const std::string & h1, const std::string & h2) {
+      auto a = CARDS::CreateCards(h1.substr(0,2) + " " + h1.substr(2,2));
+      auto b = CARDS::CreateCards(h2.substr(0,2) + " " + h2.substr(2,2));
+      std::vector<Card> rest;
+      for(int i = 0; i < 52; i++) {
+        Card c(i);
+        bool used = false;
+        for(auto & x : a) used = used or x.get_card_bits() == c.get_card_bits();
+        for(auto & x : b) used = used or x.get_card_bits() == c.get_card_bits();
+        if(not used) rest.push_back(c);
+      }
+      double share = 0.0; long nboards = 0;
+      EVALUATORS::ForEachCardSubset(rest.data(), rest.size(), 5, [&](const Card *bd){
+        std::array<Card,7> ca{a[0], a[1], bd[0], bd[1], bd[2], bd[3], bd[4]};
+        std::array<Card,7> cb{b[0], b[1], bd[0], bd[1], bd[2], bd[3], bd[4]};
+        auto ra = EVALUATORS::HighPoker::ComputeRankingHigh(ca.data(), 7);
+        auto rb = EVALUATORS::HighPoker::ComputeRankingHigh(cb.data(), 7);
+        share += ra > rb ? 1.0 : (ra == rb ? 0.5 : 0.0);
+        nboards++;
+      });
+      return share / nboards;
+    }
+
+    inline void TestEquityAgainstExact(int ntries = 200000) {
+      std::cout << "BruteForce: Monte Carlo equity vs exact enumeration\n";
+      for(auto hands : std::vector<std::pair<std::string,std::string>>{ {"AsAh","KsKh"}, {"AhKh","7c2d"}, {"Td9d","8c8s"} }) {
+        const double exact = ExactHoldemEquity(hands.first, hands.second);
+        auto eq = GAMEPLAY::ComputeEquity<EVALUATORS::HighPoker::EvaluatorHighPoker, 2, 5>({hands.first, hands.second}, "", ntries);
+        // ComputeEquity truncates to 4 decimals; allow 5 standard deviations
+        const double sigma = std::sqrt(exact * (1.0 - exact) / ntries);
+        if(std::fabs(eq[0] - exact) > 5 * sigma + 1e-4)
+          Fail("Equity " + hands.first + " vs " + hands.second, "Monte Carlo " + std::to_string(eq[0]) + " exact " + std::to_string(exact));
+        std::cout << "  " << hands.first << " vs " << hands.second << ": exact " << exact << ", Monte Carlo " << eq[0] << "\n";
+      }
+      std::cout << "BruteForce: equity tests passed\n";
+    }
+
+    //=================================================================
+    // 4) Range parsing: number of distinct combos (each combo exactly once)
+    //=================================================================
+    inline void TestRangeCombos() {
+      std::cout << "BruteForce: range combo counts\n";
+      const std::vector<std::pair<std::string,size_t>> cases {
+        {"AA", 6}, {"AA|", 6}, {"AA|As", 3}, {"AA,AK", 22}, {"AxAy,AxKy", 18}, {"AxKx", 4}, {"AK", 16}
+      };
+      for(auto & [range, expected] : cases) {
+        RANGE::GenericRange r;
+        r.generate_range(range, 2);
+        auto v = r.get_range_vec();
+        if(v.size() != expected)
+          Fail("Range " + range, "got " + std::to_string(v.size()) + " combos, expected " + std::to_string(expected));
+      }
+      std::cout << "BruteForce: range tests passed\n";
+    }
+
+    inline void RunBruteForceTests(int ntries = 50000) {
+      std::cout << "\n===============================================================\n";
+      std::cout << "Running brute-force regression tests\n";
+      std::cout << "===============================================================\n";
+      TestExhaustiveFiveCardHands();
+      TestRandomBestOfSubsets(ntries);
+      TestEquityAgainstExact();
+      TestRangeCombos();
+    }
+  }
+}
+
+#endif

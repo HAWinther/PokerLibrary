@@ -1,14 +1,20 @@
 #ifndef CARD_HEADER
 #define CARD_HEADER
 #include <bit>
-#include <algorithm>  
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 #include "BitOPS.h"
 
 namespace CARDS {
   
-  int char_to_rank(char);
-  int char_to_suit(char);
+  inline int char_to_rank(char);
+  inline int char_to_suit(char);
 
   //==========================================
   // The card class
@@ -51,7 +57,7 @@ namespace CARDS {
       Card(int i) : Card(i % NRANKS, i / NRANKS) {
         assert(i >= 0 and i < NCARDS);
       }
-      Card(std::string card) : Card(char_to_rank(card[0]), char_to_suit(card[1])) {
+      Card(std::string card) : Card(char_to_rank(card.at(0)), char_to_suit(card.at(1))) {
         assert(card.size() == 2);
       }
       CARD_TYPE get_card_bits() const {
@@ -105,7 +111,7 @@ namespace CARDS {
   // For allowing to use Card within a map
   //=============================================
   typedef struct CardLess {
-    bool operator()(const Card& lhs, const Card& rhs) {
+    bool operator()(const Card& lhs, const Card& rhs) const {
       return lhs.get_card_bits() < rhs.get_card_bits();
     }
   } CardLess;
@@ -115,11 +121,11 @@ namespace CARDS {
   //==========================================
 
   // Methods to go from (rank,suit) to card characters
-  char rank_to_char(int rank) {
-    assert(rank >= 0 or rank < Card::NRANKS);
+  inline char rank_to_char(int rank) {
+    assert(rank >= 0 and rank <= Card::NRANKS); // NRANKS = ace as high card
     return Card::rank_labels[rank];
   }
-  int char_to_rank(char c){
+  inline int char_to_rank(char c){
     if(c >= '2' and c <= '9') return c - '1';
     switch(c){
       case 'A': return 0;  break;
@@ -127,28 +133,28 @@ namespace CARDS {
       case 'J': return 10; break;
       case 'Q': return 11; break;
       case 'K': return 12; break;
-      default: throw std::runtime_error("Unknown rank " + std::to_string(c));
+      default: throw std::runtime_error(std::string("Unknown rank ") + c);
     }
   }
-  char suit_to_char(int suit) {
-    assert(suit >= 0 or suit < Card::NSUITS);
+  inline char suit_to_char(int suit) {
+    assert(suit >= 0 and suit < Card::NSUITS);
     return Card::suit_labels[suit];
   }
-  int char_to_suit(char c) {
+  inline int char_to_suit(char c) {
     switch(c){
       case 's': return Card::SPADES;   break;
       case 'h': return Card::HEARTS;   break;
       case 'd': return Card::DIAMONDS; break;
       case 'c': return Card::CLUBS;    break;
-      default: throw std::runtime_error("Unknown card " + std::to_string(c));
+      default: throw std::runtime_error(std::string("Unknown suit ") + c);
     }
   }
-  std::string card_to_string(int rank, int suit) {
+  inline std::string card_to_string(int rank, int suit) {
     return std::string{rank_to_char(rank),suit_to_char(suit)};
   }
 
   // Combine the rank bits of many cards 
-  Card::CARD_TYPE combine_rank_bits(const Card *cs, int n) {
+  inline Card::CARD_TYPE combine_rank_bits(const Card *cs, int n) {
     Card::CARD_TYPE rank_bits{};
     for(int i = 0; i < n; i++) {
       rank_bits |= cs[i].get_rank_bits();
@@ -157,7 +163,7 @@ namespace CARDS {
   }
 
   // Combine the rank-bits for many cards, but do it for each suit seperately
-  std::array<Card::CARD_TYPE,Card::NSUITS> combine_rank_bits_per_suit(const Card *cs, int n) {
+  inline std::array<Card::CARD_TYPE,Card::NSUITS> combine_rank_bits_per_suit(const Card *cs, int n) {
     std::array<Card::CARD_TYPE,Card::NSUITS> rank_bits{};
     for(int i = 0; i < n; i++) {
       rank_bits[ cs[i].get_suit() ] |= cs[i].get_rank_bits();
@@ -166,18 +172,18 @@ namespace CARDS {
   }
 
   // The ace is by default a low-card so if we want it to be high we can move it up
-  void shift_ace_to_high(Card::CARD_TYPE & rank_bits) {
+  inline void shift_ace_to_high(Card::CARD_TYPE & rank_bits) {
     rank_bits += (rank_bits % 2) * (-1 + (1 << (Card::NRANKS)));
   }
 
-  std::array<int,Card::NSUITS> get_suit_count(const Card *cs, int n) {
+  inline std::array<int,Card::NSUITS> get_suit_count(const Card *cs, int n) {
     std::array<int,Card::NSUITS> counts{};
     for(int i = 0; i < n; i++)
       counts[ cs[i].get_suit() ]++;
     return counts;
   }
 
-  std::string FromCardBitsToCardString(Card::CARD_TYPE rank_bits, bool high_first = true) {
+  inline std::string FromCardBitsToCardString(Card::CARD_TYPE rank_bits, bool high_first = true) {
     const int n = BitOPS::count_set_bits(rank_bits);
     std::string s;
     for(int i = 0; i < n; i++) {
@@ -210,7 +216,7 @@ namespace CARDS {
   // 3 chars per string where the 3rd must be a space
   // Optional to add space at the very end
   //===============================================================================
-  std::vector<Card> CreateCards(std::string cards) {
+  inline std::vector<Card> CreateCards(std::string cards) {
     int n = (cards.size()+1) / 3;
     std::vector<Card> cs(n);
     for(int i = 0; i < n; i++) {

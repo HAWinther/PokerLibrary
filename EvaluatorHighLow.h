@@ -1,6 +1,8 @@
 #ifndef EVALUATORHIGHLOW_HEADER
 #define EVALUATORHIGHLOW_HEADER
 
+#include <iomanip>
+#include <iostream>
 #include "Evaluator.h"
 #include "EvaluatorHigh.h"
 #include "EvaluatorA5Lowball.h"
@@ -130,7 +132,7 @@ namespace TESTS {
 
   namespace HighLow {
 
-    void TestEvaluatorArchie66() {
+    inline void TestEvaluatorArchie66() {
 
       std::cout << "\n===============================================================\n";
       std::cout << "Running evaluator Archie66 tests\n";

@@ -6,6 +6,11 @@
 
 #include <iomanip>
 #include <map>
+#include <cmath>
+#include <iostream>
+#include <numeric>
+#include <stdexcept>
+#include <string>
 #include "Game.h"
 
 #include "Card.h"
@@ -16,7 +21,7 @@ namespace UTILS {
   using enum Card::Suits;
 
   // We generate all the 13 possible 1-card hands
-  void generate_all_one_card_hands(std::vector<std::string> & all_combos, 
+  inline void generate_all_one_card_hands(std::vector<std::string> & all_combos, 
       bool ace_is_high = true, int SUIT1 = SPADES) {
     int rstart = ace_is_high ? 1 : 0;
     int rend = ace_is_high ? Card::NRANKS+1 : Card::NRANKS;
@@ -35,7 +40,7 @@ namespace UTILS {
   // The card-strings are sorted with highest rank first
   // If ace is high then the A appears as a high card (i.e. first) and otherwise as a low-card (i.e. last)
   //===========================================================================================
-  void generate_all_two_card_hands(std::vector<std::string> & all_combos, 
+  inline void generate_all_two_card_hands(std::vector<std::string> & all_combos, 
       bool ace_is_high = true, bool ignore_suits = false, int SUIT1 = SPADES, int SUIT2 = HEARTS) {
     int rstart = ace_is_high ? 1 : 0;
     int rend = ace_is_high ? Card::NRANKS+1 : Card::NRANKS;
@@ -80,7 +85,7 @@ namespace UTILS {
   // The card-strings are sorted with highest rank first
   // If ace is high then the A appears as a high card (i.e. first) and otherwise as a low-card (i.e. last)
   //===========================================================================================
-  void generate_all_three_card_hands(std::vector<std::string> & all_combos, 
+  inline void generate_all_three_card_hands(std::vector<std::string> & all_combos, 
       bool ace_is_high = true, bool ignore_suits = false, int SUIT1 = SPADES, int SUIT2 = HEARTS, int SUIT3 = DIAMONDS) {
     int rstart = ace_is_high ? 1 : 0;
     int rend = ace_is_high ? Card::NRANKS+1 : Card::NRANKS;
@@ -150,7 +155,7 @@ namespace UTILS {
   // The card-strings are sorted with highest rank first
   // If ace is high then the A appears as a high card (i.e. first) and otherwise as a low-card (i.e. last)
   //===========================================================================================
-  void generate_all_four_card_hands(std::vector<std::string> & all_combos, 
+  inline void generate_all_four_card_hands(std::vector<std::string> & all_combos, 
       bool ace_is_high = true, bool ignore_suits = false, int SUIT1 = SPADES, int SUIT2 = HEARTS, int SUIT3 = DIAMONDS, int SUIT4 = CLUBS) {
     int rstart = ace_is_high ? 1 : 0;
     int rend = ace_is_high ? Card::NRANKS+1 : Card::NRANKS;
@@ -277,7 +282,7 @@ namespace UTILS {
   // We generate all the possible hands (suit combinations so 2h3s is the same as 2s3h) of ncards
   // If ignore_suits then its all the possible combination of just ranks with arbitrary suits
   //===========================================================================================
-  void generate_all_hands(std::vector<std::string> & all_combos, 
+  inline void generate_all_hands(std::vector<std::string> & all_combos, 
       int ncards,
       bool ace_is_high = true, 
       bool ignore_suits = false,
@@ -521,7 +526,7 @@ namespace UTILS {
       }
     }
 
-  void CombinationUtil(
+  inline void CombinationUtil(
       int ind,
       int r, 
       std::vector<int> &temp_data,
@@ -544,26 +549,31 @@ namespace UTILS {
     CombinationUtil(ind + 1, r, temp_data, result, arr);
   }
 
-  void sort_combo(std::vector<Card> & combo, bool ace_high, bool sort_high_to_low) {
+  inline void sort_combo(std::vector<Card> & combo, bool ace_high, bool sort_high_to_low) {
     std::sort(combo.begin(),combo.end(),
         [&](const auto & lhs, const auto & rhs){
         auto r1 = lhs.get_rank(), r2 = rhs.get_rank();
         if(ace_high and r1 == 0) r1 += 13;
         if(ace_high and r2 == 0) r2 += 13;
+        // Equal ranks: break the tie by suit so that every combo has exactly one string
+        // (otherwise e.g. AcAd and AdAc both end up in a range and pairs get double weight)
+        if(r1 == r2) return lhs.get_suit() < rhs.get_suit();
         // Sort highest to lowest
         return sort_high_to_low ? r1 > r2 : r1 < r2;
         });
   }
 
-  std::vector<std::vector<int>> GenerateAllCombinations(std::vector<int> &arr, int r) {
+  inline std::vector<std::vector<int>> GenerateAllCombinations(std::vector<int> &arr, int r) {
     std::vector<std::vector<int>> result;
     std::vector<int> temp_data;
     // Reserve some memory to avoid reallocs
     temp_data.reserve(r);
     // We reserve (n choose r) elements for result
-    double nmax = 0;
+    // n choose r = prod_{i<r} (n-i)/(i+1)
+    double nmax = 1;
+    const int n = arr.size();
     for(int i = 0; i < r; i++)
-      nmax *= (r-i)/double(i+1);
+      nmax *= (n-i)/double(i+1);
     result.reserve(size_t(1.01 * nmax));
     CombinationUtil(0, r, temp_data, result, arr);
     return result;
@@ -572,7 +582,7 @@ namespace UTILS {
   //===============================================
   // Generate all combinations of ncards cards
   //===============================================
-  void generate_all_hands(
+  inline void generate_all_hands(
       std::vector<std::vector<Card>> & all_combos, 
       int ncards, 
       bool sort_high_to_low = true, 

@@ -7,9 +7,14 @@
 #include <functional>
 #include <map>
 #include <cassert>
+#include <array>
+#include <iostream>
+#include <random>
+#include <stdexcept>
 
 #include "Card.h"
 #include "BitOPS.h"
+#include "Evaluator.h"
 #include "Utils.h"
 
 namespace RANGE {
@@ -18,12 +23,12 @@ namespace RANGE {
 
   using namespace CARDS;
 
-  void remove_white_space(std::string & token) {
+  inline void remove_white_space(std::string & token) {
     std::string::iterator end_pos = std::remove(token.begin(), token.end(), ' ');
     token.erase(end_pos, token.end());
   }
 
-  std::vector<std::string> split(std::string s, std::string delimiter) {
+  inline std::vector<std::string> split(std::string s, std::string delimiter) {
     size_t pos_start = 0, pos_end, delim_len = delimiter.length();
     std::string token;
     std::vector<std::string> res;
@@ -44,23 +49,23 @@ namespace RANGE {
   //=============================================
   typedef struct {
   } Params;
-  static Params empty_param;
+  inline Params empty_param;
 
   //=============================================
   // Constraint functions for selecting the range
   //=============================================
 
-  std::function<bool(Card*,int,Params&)> no_pairs = [](Card *cs, int n, Params &) {
+  inline std::function<bool(Card*,int,Params&)> no_pairs = [](Card *cs, int n, Params &) {
     if(n == 0) return true;
     EVALUATORS::CARD_TYPE rank_bits = cs[0].get_rank_bits();
     for(int i = 1; i < n; i++)
       rank_bits |= cs[i].get_rank_bits();
     return BitOPS::count_set_bits(rank_bits) == n;
   };
-  std::function<bool(Card*,int,Params&)> atleast_one_pair = [](Card *cs, int n, Params & p) {
+  inline std::function<bool(Card*,int,Params&)> atleast_one_pair = [](Card *cs, int n, Params & p) {
     return not no_pairs(cs, n, p);
   };
-  std::function<bool(Card*,int,Params&)> atleast_two_pair = [](Card *cs, int n, Params & p) {
+  inline std::function<bool(Card*,int,Params&)> atleast_two_pair = [](Card *cs, int n, Params & p) {
     assert(n <= 5);
     if(n == 0) return true;
     EVALUATORS::CARD_TYPE rank_bits = cs[0].get_rank_bits();
@@ -68,7 +73,7 @@ namespace RANGE {
       rank_bits |= cs[i].get_rank_bits();
     return BitOPS::count_set_bits(rank_bits) <= n - 2;
   };
-  std::function<bool(Card*,int,Params&)> quads = [](Card *cs, int n, Params & p) {
+  inline std::function<bool(Card*,int,Params&)> quads = [](Card *cs, int n, Params & p) {
     assert(n <= 5);
     if(n == 0) return true;
     EVALUATORS::CARD_TYPE rank_bits = cs[0].get_rank_bits();
@@ -77,40 +82,40 @@ namespace RANGE {
     return BitOPS::count_set_bits(rank_bits) == n - 3;
   };
 
-  std::function<bool(Card*,int,Params&)> suited = [](Card *cs, int n, Params &) {
+  inline std::function<bool(Card*,int,Params&)> suited = [](Card *cs, int n, Params &) {
     if(n == 0) return true;
     auto suit = cs[0].get_suit();
     for(int i = 1; i < n; i++)
       if(cs[i].get_suit() != suit) return false;
     return true;
   };
-  std::function<bool(Card*,int,Params&)> not_all_suited = [](Card *cs, int n, Params &) {
+  inline std::function<bool(Card*,int,Params&)> not_all_suited = [](Card *cs, int n, Params &) {
     if(n == 0) return true;
     auto suit = cs[0].get_suit();
     for(int i = 1; i < n; i++)
       if(cs[i].get_suit() != suit) return true;
     return false;
   };
-  std::function<bool(Card*,int,int,Params&)> atleast_n_suited = [](Card *cs, int n, int nsuited, Params &) {
+  inline std::function<bool(Card*,int,int,Params&)> atleast_n_suited = [](Card *cs, int n, int nsuited, Params &) {
     if(n == 0) return true;
-    std::array<int,4> suit_count{};
+    std::array<int,Card::NSUITS> suit_count{};
     for(int i = 0; i < n; i++)
       suit_count[ cs[i].get_suit() ]++;
-    for(int i = 0; i < n; i++)
+    for(int i = 0; i < Card::NSUITS; i++)
       if(suit_count[i] >= nsuited) return true;
     return false;
   };
-  std::function<bool(Card&,int,bool)> less_than_or_equal_rank = [](Card & c, int max_rank, bool ace_low) {
+  inline std::function<bool(Card&,int,bool)> less_than_or_equal_rank = [](Card & c, int max_rank, bool ace_low) {
     auto rank = c.get_rank();
     if(not ace_low and rank == 0) rank += 13;
     return rank <= max_rank;
   };
-  std::function<bool(Card&,int,bool)> larger_than_or_equal_rank = [](Card & c, int min_rank, bool ace_high) {
+  inline std::function<bool(Card&,int,bool)> larger_than_or_equal_rank = [](Card & c, int min_rank, bool ace_high) {
     auto rank = c.get_rank();
     if(ace_high and rank == 0) rank += 13;
     return rank >= min_rank;
   };
-  std::function<bool(Card&,int,int,bool,bool)> rank_range = [](Card & c, int min_rank, int max_rank, bool ace_low, bool ace_high) {
+  inline std::function<bool(Card&,int,int,bool,bool)> rank_range = [](Card & c, int min_rank, int max_rank, bool ace_low, bool ace_high) {
     auto rank = c.get_rank();
     if(ace_high and ace_low) {
       if(min_rank != 0 and rank == 0) rank = 13;
@@ -119,50 +124,50 @@ namespace RANGE {
     }
     return rank >= min_rank and rank <= max_rank;
   };
-  std::function<bool(Card&,int)> specific_rank = [](Card & c, int rank) {
+  inline std::function<bool(Card&,int)> specific_rank = [](Card & c, int rank) {
     return c.get_rank() == rank;
   };
-  std::function<bool(Card&,int)> specific_suit = [](Card & c, int suit) {
+  inline std::function<bool(Card&,int)> specific_suit = [](Card & c, int suit) {
     return c.get_suit() == suit;
   };
-  std::function<bool(Card&,int,int)> specific_card = [](Card & c, int rank, int suit) {
+  inline std::function<bool(Card&,int,int)> specific_card = [](Card & c, int rank, int suit) {
     return c.get_rank() == rank and c.get_suit() == suit;
   };
-  std::function<bool(Card&)> no_constraint = [](Card & c) {
+  inline std::function<bool(Card&)> no_constraint = [](Card & c) {
     return true;
   };
-  std::function<bool(Card&)> is_wheel_card = [](Card & c) {
+  inline std::function<bool(Card&)> is_wheel_card = [](Card & c) {
     auto rank = c.get_rank();
     return rank >= 0 and rank <= 4;
   };
-  std::function<bool(Card&,bool)> is_broadway_card = [](Card & c, bool ace_high) {
+  inline std::function<bool(Card&,bool)> is_broadway_card = [](Card & c, bool ace_high) {
     auto rank = c.get_rank();
     return rank >= 9 or (ace_high and rank == 0);
   };
-  std::function<bool(Card&)> is_face_card = [](Card & c) {
+  inline std::function<bool(Card&)> is_face_card = [](Card & c) {
     auto rank = c.get_rank();
     return rank >= 10;
   };
-  std::function<bool(Card&)> is_low_card = [](Card & c) {
+  inline std::function<bool(Card&)> is_low_card = [](Card & c) {
     auto rank = c.get_rank();
     return rank <= 7;
   };
-  std::function<bool(Card&,bool)> is_big_card = [](Card & c, bool ace_high) {
+  inline std::function<bool(Card&,bool)> is_big_card = [](Card & c, bool ace_high) {
     auto rank = c.get_rank();
     return rank >= 10 or (ace_high and rank == 0);
   };
-  std::function<bool(Card&)> is_small_card = [](Card & c) {
+  inline std::function<bool(Card&)> is_small_card = [](Card & c) {
     auto rank = c.get_rank();
     return rank >= 1 and rank <= 5;
   };
 
-  std::function<bool(Card*,int,int,int)> pairwise_suited = [](Card *cs, int n, int i, int j) {
+  inline std::function<bool(Card*,int,int,int)> pairwise_suited = [](Card *cs, int n, int i, int j) {
     return cs[i].get_suit() == cs[j].get_suit();
   };
-  std::function<bool(Card*,int,int,int)> pairwise_paired = [](Card *cs, int n, int i, int j) {
+  inline std::function<bool(Card*,int,int,int)> pairwise_paired = [](Card *cs, int n, int i, int j) {
     return cs[i].get_rank() == cs[j].get_rank();
   };
-  std::function<bool(Card*,int)> double_suited = [](Card *cs, int n) {
+  inline std::function<bool(Card*,int)> double_suited = [](Card *cs, int n) {
     assert(n == 4);
     std::array<int,4> suit_count{};
     for(int i = 0; i < n; i++)
@@ -174,13 +179,13 @@ namespace RANGE {
     }
     return min_count == 2 and max_count == 2;
   };
-  std::function<bool(Card*,int)> double_paired = [](Card *cs, int n) {
+  inline std::function<bool(Card*,int)> double_paired = [](Card *cs, int n) {
     assert(n == 4);
-    EVALUATORS::CARD_TYPE rank_bits = cs[0].get_rank();
+    EVALUATORS::CARD_TYPE rank_bits = cs[0].get_rank_bits();
     EVALUATORS::CARD_TYPE rank_bits_xor = rank_bits;
     for(int i = 1; i < 4; i++) {
-      rank_bits |= cs[i].get_rank();
-      rank_bits_xor ^= cs[i].get_rank();
+      rank_bits |= cs[i].get_rank_bits();
+      rank_bits_xor ^= cs[i].get_rank_bits();
     }
     // Quads
     if(rank_bits_xor == 0) return false;
@@ -188,13 +193,13 @@ namespace RANGE {
     if(BitOPS::count_set_bits(rank_bits) == 2) return rank_bits != rank_bits_xor;
     return false;
   };
-  std::function<bool(Card&,Params&)> constraint_AND(std::function<bool(Card&,Params&)> constraint1, std::function<bool(Card&,Params&)> constraint2) {
+  inline std::function<bool(Card&,Params&)> constraint_AND(std::function<bool(Card&,Params&)> constraint1, std::function<bool(Card&,Params&)> constraint2) {
     std::function<bool(Card&,Params&)> new_constraint = [=](Card & c, Params & p) {
       return constraint1(c,p) and constraint2(c,p);
     };
     return new_constraint;
   }
-  std::function<bool(Card&,Params&)> constraint_OR(std::function<bool(Card&,Params&)> constraint1, std::function<bool(Card&,Params&)> constraint2) {
+  inline std::function<bool(Card&,Params&)> constraint_OR(std::function<bool(Card&,Params&)> constraint1, std::function<bool(Card&,Params&)> constraint2) {
     std::function<bool(Card&,Params&)> new_constraint = [=](Card & c, Params & p) {
       return constraint1(c,p) or constraint2(c,p);
     };
@@ -1114,10 +1119,12 @@ namespace RANGE {
         //===========================================
         // Step 1: split into hidden and visible cards
         //===========================================
+        // The visible part ("|...") is optional
         auto hidden_visible_range = split(s, "|");
-        assert(hidden_visible_range.size() > 0);
+        if(hidden_visible_range.size() > 2)
+          throw std::runtime_error("Range string can contain at most one '|': " + s);
         auto hidden_range = hidden_visible_range[0];
-        auto visible_range = hidden_visible_range[1];
+        std::string visible_range = hidden_visible_range.size() > 1 ? hidden_visible_range[1] : "";
 #ifdef DEBUG
         std::cout << "Hidden range:  " << hidden_range << "\n";
         std::cout << "Visible range: " << visible_range << "\n";
@@ -1245,9 +1252,10 @@ namespace RANGE {
 
       std::string get_random_element() const {
         if(range_vec.size() == 0) throw std::runtime_error("range_vec is empty");
-        std::vector<std::string> out;
-        std::sample(range_vec.begin(), range_vec.end(), std::back_inserter(out), 1, std::mt19937{std::random_device{}()});
-        return out[0];
+        // One generator per thread, seeded once (seeding a new mt19937 from random_device on every call is very slow)
+        thread_local std::mt19937 gen{std::random_device{}()};
+        std::uniform_int_distribution<size_t> dist(0, range_vec.size() - 1);
+        return range_vec[dist(gen)];
       }
 
       void test_selector(const CardSelector & select) {

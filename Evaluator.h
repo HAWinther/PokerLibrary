@@ -2,7 +2,11 @@
 #define EVALUATOR_HEADER
 #include <cassert>
 #include <tuple>
-#include "Evaluator.h"
+#include <array>
+#include <string>
+#include <vector>
+#include <utility>
+#include <cstdint>
 
 #include "Card.h"
 
@@ -84,6 +88,41 @@ namespace EVALUATORS {
       virtual std::pair<int,int> get_lowest_scoring_class() const { return {0,0}; }
   };
 
+
+  // Calls f(subset) for every k-card subset of the n cards cs[0..n-1] (n <= 52, k <= NCARDS_PER_HAND).
+  // The subset is passed as a pointer to k cards. Used by the "best 5-card hand" evaluators.
+  template<class F>
+  inline void ForEachCardSubset(const Card *cs, int n, int k, F && f) {
+    assert(k >= 0 and k <= NCARDS_PER_HAND and k <= n and n <= Card::NCARDS);
+    std::array<int, NCARDS_PER_HAND> idx{};
+    std::array<Card, NCARDS_PER_HAND> sub{};
+    for(int i = 0; i < k; i++) idx[i] = i;
+    while(true) {
+      for(int i = 0; i < k; i++) sub[i] = cs[idx[i]];
+      f(sub.data());
+      int i = k - 1;
+      while(i >= 0 and idx[i] == n - k + i) i--;
+      if(i < 0) return;
+      idx[i]++;
+      for(int j = i + 1; j < k; j++) idx[j] = idx[j-1] + 1;
+    }
+  }
+
+  // Calls f(five_cards) for every 5-card hand made of exactly nh cards from the hole and 5-nh cards from the board
+  template<class F>
+  inline void ForEachHoleBoardCombination(const Card *hole, int nhole, const Card *board, int nboard, int nh, F && f) {
+    const int nb = NCARDS_PER_HAND - nh;
+    ForEachCardSubset(hole, nhole, nh, [&](const Card *h) {
+      std::array<Card, NCARDS_PER_HAND> hand_h{};
+      for(int i = 0; i < nh; i++) hand_h[i] = h[i];
+      ForEachCardSubset(board, nboard, nb, [&](const Card *b) {
+        std::array<Card, NCARDS_PER_HAND> hand = hand_h;
+        for(int i = 0; i < nb; i++) hand[nh + i] = b[i];
+        f(hand.data());
+      });
+    });
+  }
+
   // Fetch data from the duplicate-cards struct (see next method)
   inline CARD_TYPE & GetQuads(DUPLICATE_CARD_STRUCT & v) { return v[3]; }
   inline CARD_TYPE & GetTrips(DUPLICATE_CARD_STRUCT & v) { return v[2]; }
@@ -92,7 +131,7 @@ namespace EVALUATORS {
 
   // We locate quads,trips,pairs,unpaired by extracting the ranks for each suit
   // and then comparing them to check for overlap
-  DUPLICATE_CARD_STRUCT LocateDuplicatedCards(const Card *cs, int n, bool ace_is_high = true) {
+  inline DUPLICATE_CARD_STRUCT LocateDuplicatedCards(const Card *cs, int n, bool ace_is_high = true) {
     // The implementation below is specific to 4 suits
     static_assert(Card::NSUITS == 4);
 

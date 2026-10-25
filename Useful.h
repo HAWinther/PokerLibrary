@@ -1,12 +1,19 @@
-#ifndef GAMEPLAY_HEADER
-#define GAMEPLAY_HEADER
+#ifndef USEFUL_HEADER
+#define USEFUL_HEADER
 #include <vector>
+#include <cstdint>
+#include <cmath>
+#include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
 #include <iostream>
 #include <iomanip>
 #include <cassert>
 
 #include "Game.h"
 #include "DrawingStrategy.h"
+#include "Range.h"
 
 namespace GAMEPLAY {
 
@@ -59,32 +66,31 @@ namespace GAMEPLAY {
         if(board != "") 
           g.assign_board(board);
 
-        // Keep track of cards added
-        std::map<std::string,int> added;
-        for(size_t j = 0; j < board.size()/2; j++)
-          added[board.substr(2*j,2)] = 1;
-
-        // XXX This needs to be changed... does not work in some cases
-        // Draw random hands from the range until we find a valid hand
-        std::vector<std::string> hands(nplayers);
-        for(int j = 0; j < nplayers; j++) {
-          int niter = 0;
-          while(1) {
-            hands[j] = ranges[j].get_random_element();
-            bool present = false;
-            for(int k = 0; k < hands[j].size()/2; k++) {
-              auto it = added.find(hands[j].substr(2*k,2));
-              present = present or it != added.end();
-              if(present) break;
-            }
-            if(not present) {
-              for(int k = 0; k < hands[j].size()/2; k++) {
-                added[hands[j].substr(2*k,2)] = 1;
-              }
-              break;
-            }
-            if(niter++ == 100) throw std::runtime_error("Failed to select non-overlapping cards from ranges after 100 tries");
+        // Sample one hand for every player from their range. If any two hands (or a hand and the board)
+        // share a card we reject the *whole* deal and start over. Rejecting only the colliding player
+        // (as before) biases the distribution of the players that are sampled last.
+        auto cards_to_mask = [](const std::string & cards) {
+          uint64_t mask = 0;
+          for(size_t k = 0; k + 1 < cards.size(); k += 2) {
+            Card c(cards.substr(k, 2));
+            mask |= uint64_t(1) << (c.get_rank() + Card::NRANKS * c.get_suit());
           }
+          return mask;
+        };
+        const uint64_t board_mask = cards_to_mask(board);
+        std::vector<std::string> hands(nplayers);
+        for(int niter = 0; ; niter++) {
+          if(niter == 100000) 
+            throw std::runtime_error("Failed to select non-overlapping hands from the ranges after 100000 tries");
+          uint64_t used = board_mask;
+          bool ok = true;
+          for(int j = 0; j < nplayers and ok; j++) {
+            hands[j] = ranges[j].get_random_element();
+            const uint64_t m = cards_to_mask(hands[j]);
+            ok = (m & used) == 0;
+            used |= m;
+          }
+          if(ok) break;
         }
 
         // Assign hands
