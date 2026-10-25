@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux GCC (Release)
+            os: ubuntu-24.04
+            cxx: g++
+            build_type: Release
+            sanitize: OFF
+          - name: Linux Clang (Release)
+            os: ubuntu-24.04
+            cxx: clang++
+            build_type: Release
+            sanitize: OFF
+          - name: Linux GCC (Debug + sanitizers)
+            os: ubuntu-24.04
+            cxx: g++
+            build_type: Debug
+            sanitize: ON
+          - name: macOS Apple Clang (Release)
+            os: macos-latest
+            cxx: clang++
+            build_type: Release
+            sanitize: OFF
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DPOKER_SANITIZE=${{ matrix.sanitize }}
+      - name: Build
+        run: cmake --build build -j 4
+      - name: Test
+        run: ctest --test-dir build --output-on-failure

@@ -1,7 +1,7 @@
 # Bug-fix release
 
 All evaluators are now checked against brute force: `TestsBruteForce.h`, run from `TESTS::RunAllTests()`.
-Build the tests with `g++ -std=c++20 -O2 run_tests.cpp -o run_tests && ./run_tests` (about 10 s).
+Run the tests with CMake (`ctest`) or see the README (about 15 s).
 
 ## Evaluator bugs fixed (with how often they were wrong, from 200,000 random hands)
 - **Hold'em / 7-card high (0.17%)**: `LocateStraightFlush` looked for a straight across all cards

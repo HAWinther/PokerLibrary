@@ -1,0 +1,27 @@
+cmake_minimum_required(VERSION 3.16)
+project(PokerLibrary LANGUAGES CXX)
+
+# Header-only library: link to the `pokerlib` target (or just add this folder to your include path)
+add_library(pokerlib INTERFACE)
+add_library(poker::pokerlib ALIAS pokerlib)
+target_include_directories(pokerlib INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(pokerlib INTERFACE cxx_std_20)
+
+option(POKER_BUILD_TESTS "Build the test runner" ${PROJECT_IS_TOP_LEVEL})
+option(POKER_SANITIZE "Build the tests with AddressSanitizer + UndefinedBehaviorSanitizer" OFF)
+
+if(POKER_BUILD_TESTS)
+  enable_testing()
+  add_executable(run_tests tests/run_tests.cpp tests/second_translation_unit.cpp)
+  target_link_libraries(run_tests PRIVATE pokerlib)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(run_tests PRIVATE -Wall -Wextra)
+  endif()
+  if(POKER_SANITIZE)
+    # -O1 keeps the sanitizer run at about a minute (at -O0 it takes ~10 minutes); asserts stay on in Debug
+    target_compile_options(run_tests PRIVATE -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
+    target_link_options(run_tests PRIVATE -fsanitize=address,undefined)
+  endif()
+  add_test(NAME all_tests COMMAND run_tests)
+  set_tests_properties(all_tests PROPERTIES TIMEOUT 900)
+endif()

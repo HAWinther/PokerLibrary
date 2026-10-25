@@ -1,0 +1,10 @@
+build/
+build-*/
+cmake-build-*/
+*.o
+*.a
+*.dSYM/
+run_tests
+.DS_Store
+.vscode/
+.idea/
