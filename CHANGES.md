@@ -159,3 +159,14 @@ built from them at first use, in a few milliseconds):
   (`STARTINGHANDS::LoadAndRegister("rankings/holdem.csv")`).
 - `tools/rank_hands`: computes rankings for holdem, omaha, omaha8, omaha5, stud, razz, stud8 and badugi.
 - Tests: hold'em ranking against known values (AA 85.2%, top 5 = AA-TT, 32o last), boundaries, save/load, ranges.
+
+# CFR solver
+
+- `CFR.h`: generic range-vector CFR+ solver for two-player zero-sum games with private hands; exact best
+  response / exploitability; save/load (with a check that the file belongs to the same game); optional buckets.
+- `CFRToyGames.h`: Kuhn and Leduc poker; the solver reproduces their known values (-1/18 and -0.0856).
+- `RazzCFR.h`: heads-up limit razz, third street, rest of the hand settled by equity; exact rank-based deal
+  probabilities; configurable stakes; 3-card equity table in `data/razz3_equity.bin`.
+- `tools/cfr_razz`: solve, evaluate, query and play. 1000 iterations take about a minute and reach an
+  exploitability of about 0.00001 small bets per hand.
+- Tests in `TestsCFR.h`.

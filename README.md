@@ -77,6 +77,20 @@ Precomputed rankings (equity vs 1 random hand) are in `rankings/`. The `rank_han
 
 Games: `holdem`, `omaha`, `omaha8`, `omaha5`, `stud`, `razz`, `stud8`, `badugi`.
 
+## CFR solver
+
+`CFR.h` is a generic CFR+ solver for two-player zero-sum games with private hands, validated on Kuhn and
+Leduc poker. `RazzCFR.h` and the `cfr_razz` tool solve heads-up limit razz on third street (the rest of the
+hand settled by equity) and let you query and play against the solution:
+
+```sh
+./build/cfr_razz solve --iterations 1000 --out razz3.cfr
+./build/cfr_razz query --strategy razz3.cfr --up 2 --opp-up K --down A3
+./build/cfr_razz play --strategy razz3.cfr
+```
+
+See [CFR.md](CFR.md).
+
 ## Building and running the tests
 
 ```sh
@@ -103,7 +117,8 @@ UndefinedBehaviorSanitizer. GitHub Actions runs GCC, Clang, the sanitizer build 
 | `StartingHands.h`, `rankings/`, `tools/rank_hands.cpp` | starting-hand rankings, precomputed rankings, the ranking tool |
 | `Game.h`, `Player.h`, `DrawingStrategy.h` | a simple game simulator and drawing strategies for draw games |
 | `Useful.h`, `Utils.h`, `CardCombos.h` | the original equity / probability functions and starting-hand searches |
-| `Tests.h`, `TestsBruteForce.h`, `tests/` | the tests |
+| `CFR.h`, `CFRToyGames.h`, `RazzCFR.h`, `CFR.md`, `tools/cfr_razz.cpp`, `data/` | the CFR solver, Kuhn/Leduc, razz third street, the razz equity table |
+| `Tests.h`, `TestsBruteForce.h`, `TestsCFR.h`, `tests/` | the tests |
 
 ## Tests
 
