@@ -170,3 +170,14 @@ built from them at first use, in a few milliseconds):
 - `tools/cfr_razz`: solve, evaluate, query and play. 1000 iterations take about a minute and reach an
   exploitability of about 0.00001 small bets per hand.
 - Tests in `TestsCFR.h`.
+
+# Monte Carlo CFR and razz with 4th-street betting
+
+- `MCCFR.h`: external-sampling Monte Carlo CFR for large games (state interface, card abstraction through the
+  information-set function, lock-free multithreaded tables, save/load), best-response training with greedy
+  policies for an approximate exploitability, policy evaluation over sampled deals.
+- `MCCFRToyGames.h`: Kuhn and Leduc in state form; MCCFR converges to their known values.
+- `RazzMCCFR.h`: heads-up limit razz with betting on 3rd and 4th street (5th-7th dealt out): exact third-street
+  information sets, fourth street abstracted by equity buckets against the opponent's board
+  (`data/razz4_equity.bin`); suit-based bring-in, best board acts first on 4th.
+- `tools/cfr_razz34`: solve, evaluate, query and play.

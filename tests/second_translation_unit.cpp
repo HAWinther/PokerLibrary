@@ -25,6 +25,9 @@
 #include "CFR.h"
 #include "CFRToyGames.h"
 #include "RazzCFR.h"
+#include "MCCFR.h"
+#include "MCCFRToyGames.h"
+#include "RazzMCCFR.h"
 #include "TestsCFR.h"
 
 int second_translation_unit_check() {
