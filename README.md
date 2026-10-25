@@ -4,7 +4,8 @@ A header-only C++20 library for poker hand evaluation, ranges and equity simulat
 
 - **Evaluators**: high poker (hold'em, stud, draw), Omaha (4-6 cards, high and 8-or-better low),
   A-5 lowball (razz), 2-7 lowball, Badugi and hi/lo combinations (stud8, Archie, Dramaha).
-- **Ranges**: a range syntax (`AA,AKs`, suit patterns `AxKx`, spans `[65~T9]`, ...) expanded to all matching combos.
+- **Ranges**: standard shorthand (`QQ+,A2s+,KQo`) plus a general syntax for any game (suit patterns `AxAyKxKy`,
+  spans `[65~T9]`, card classes, dead cards), expanded to all matching combos. See [RANGES.md](RANGES.md).
 - **Equity**: Monte Carlo equity of hands or ranges, with an optional fixed board, for any of the games.
 
 ## Using it

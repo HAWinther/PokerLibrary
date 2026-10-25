@@ -119,3 +119,13 @@ built from them at first use, in a few milliseconds):
 - The equity engine reuses the deck between deals with the same known cards.
   Hold'em equity: 4.9 M showdowns/s per thread (the original code did 2.3 M/s).
 - New test: all 133,784,560 seven-card hands, `FastRankingHigh` vs `ComputeRankingHigh` (about 8 s on 2 cores).
+
+# Range syntax: standard shorthand and documentation
+
+- Standard hold'em shorthand now has its usual meaning: `KK+` (KK, AA), `99-`, `TT-77`, `AKs`, `AKo`, `A2s+`,
+  `KTo+`, `A5s-A2s`, `KQo-K9o`, `K9-`. It is translated into the general syntax (e.g. `AKs` -> `AxKx`), so it
+  also works for Omaha ("contains a suited AK").
+- **Changed meanings:** `KK+`, `AKs`, `22+`, `99-` and `AK+` used to mean something else; RANGES.md lists how to
+  write the old meanings (e.g. the old `KK+` is `K+K`).
+- `M` (medium card) no longer includes the ace.
+- RANGES.md documents the whole syntax, with combo counts that are checked by the tests.

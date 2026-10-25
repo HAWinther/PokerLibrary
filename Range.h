@@ -46,6 +46,87 @@ namespace RANGE {
   }
 
   //=============================================
+  // Standard range shorthand (hold'em style), translated to the general range syntax.
+  //
+  //   AA  KK+  TT-77  99-          pairs (KK+ = KK,AA;  99- = 99 down to 22)
+  //   AK  AKs  AKo                 all / suited / offsuit
+  //   A2s+  KTo+  QJ+              the kicker goes up to one below the top card
+  //   A5s-A2s  KQo-K9o  K9-        kicker ranges (K9- = K9 down to K2)
+  //
+  // Returns the clauses in the general syntax (e.g. "A2s+" -> "Ax2x,Ax3x,...,AxKx"), or {clause} unchanged
+  // if the clause is not shorthand. Suited/offsuit use the unspecified suits x/y, so for hands with more
+  // than 2 cards (Omaha) "AKs" means "contains an A and a K of the same suit".
+  //=============================================
+  inline std::vector<std::string> ExpandShorthand(const std::string & clause) {
+    static const std::string order = "23456789TJQKA";  // value = index + 2, the ace is high
+    auto value = [&](char c) -> int { auto i = order.find(c); return i == std::string::npos ? -1 : int(i) + 2; };
+    auto rank_char = [&](int v) { return order[v - 2]; };
+
+    std::string c;
+    for(char ch : clause) if(ch != ' ') c += ch;
+    // Tokens: R R [s|o] [ + | - | - R R [s|o] ]
+    auto read_token = [&](size_t pos, int & r1, int & r2, char & suitedness) -> size_t {
+      if(pos + 2 > c.size()) return 0;
+      r1 = value(c[pos]); r2 = value(c[pos+1]);
+      if(r1 < 0 or r2 < 0) return 0;
+      suitedness = ' ';
+      size_t len = 2;
+      if(pos + 2 < c.size() and (c[pos+2] == 's' or c[pos+2] == 'o')) { suitedness = c[pos+2]; len = 3; }
+      return len;
+    };
+    int r1, r2; char suitedness;
+    const size_t len = read_token(0, r1, r2, suitedness);
+    if(len == 0) return {clause};
+    char op = ' ';
+    int q1 = 0, q2 = 0; char suitedness2 = ' ';
+    if(len < c.size()) {
+      op = c[len];
+      if(op != '+' and op != '-') return {clause};
+      if(op == '+' and len + 1 != c.size()) return {clause};
+      if(op == '-' and len + 1 < c.size()) {
+        const size_t len2 = read_token(len + 1, q1, q2, suitedness2);
+        if(len2 == 0 or len + 1 + len2 != c.size()) return {clause};
+        op = '~';
+      }
+    }
+
+    const bool pair = r1 == r2;
+    if(pair and suitedness != ' ')
+      throw std::runtime_error("Range [" + clause + "]: a pair cannot be suited or offsuit");
+
+    std::vector<std::string> out;
+    if(pair) {
+      int lo = r1, hi = r1;
+      if(op == '+') hi = 14;
+      if(op == '-') lo = 2;
+      if(op == '~') {
+        if(q1 != q2) throw std::runtime_error("Range [" + clause + "]: write pair ranges like TT-77");
+        lo = std::min(r1, q1); hi = std::max(r1, q1);
+      }
+      for(int v = hi; v >= lo; v--) out.push_back(std::string(2, rank_char(v)));
+      return out;
+    }
+
+    const int top = std::max(r1, r2);
+    int klo = std::min(r1, r2), khi = klo;
+    if(op == '+') khi = top - 1;
+    if(op == '-') klo = 2;
+    if(op == '~') {
+      const int top2 = std::max(q1, q2), k2 = std::min(q1, q2);
+      if(q1 == q2 or top2 != top or suitedness2 != suitedness)
+        throw std::runtime_error("Range [" + clause + "]: write kicker ranges with the same top card and suitedness, like A5s-A2s");
+      klo = std::min(klo, k2); khi = std::max(khi, k2);
+    }
+    for(int k = khi; k >= klo; k--) {
+      const char t = rank_char(top), kc = rank_char(k);
+      if(suitedness == 's') out.push_back(std::string{t, 'x', kc, 'x'});
+      else if(suitedness == 'o') out.push_back(std::string{t, 'x', kc, 'y'});
+      else out.push_back(std::string{t, kc});
+    }
+    return out;
+  }
+
+  //=============================================
   // A class for passing parameters to constraints
   // So far not used
   //=============================================
@@ -653,8 +734,10 @@ namespace RANGE {
             local_constraints.push_back( constraint_AND(local_constraints.back(), low_constraint) );
             labels.push_back(labels.back() + " Low");
           } else if(cd.type == TYPE_MEDIUM_CARD) {
-            std::function<bool(Card&,Params&)> medium_constraint = [=](Card & c, Params & p) { 
-              return less_than_or_equal_rank(c, 10-1, ace_low) and larger_than_or_equal_rank(c, 7-1, ace_high); };
+            // Medium = 7, 8, 9, T (the ace is never medium; before, it counted as both low and high and matched)
+            std::function<bool(Card&,Params&)> medium_constraint = [=](Card & c, Params & p) {
+              const int rank = c.get_rank();
+              return rank >= 7-1 and rank <= 10-1; };
             local_constraints.push_back( constraint_AND(local_constraints.back(), medium_constraint) );
             labels.push_back(labels.back() + " Medium");
           } else if(cd.type == TYPE_BIG_CARD) {
@@ -1194,7 +1277,11 @@ namespace RANGE {
         //===========================================
         // Step 3: parse each part in the hidden
         //===========================================
-        auto hidden_range_vector = split(hidden_range,",");
+        // Expand the standard shorthand (KK+, AKs, A2s+, TT-77, ...) into the general syntax
+        std::vector<std::string> hidden_range_vector;
+        for(auto & clause : split(hidden_range, ",")) {
+          for(auto & expanded : ExpandShorthand(clause)) hidden_range_vector.push_back(expanded);
+        }
         selectors.reserve(hidden_range_vector.size());
         for(auto & r : hidden_range_vector) {
           // Ensure that unspecific suits (wxyz) are such that 'w' has most and 'x' fewest

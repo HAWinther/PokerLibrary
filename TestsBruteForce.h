@@ -547,7 +547,13 @@ namespace TESTS {
       std::cout << "BruteForce: range generation vs brute-force reference\n";
       const std::vector<std::pair<std::string,size_t>> counts {
         {"AA", 6}, {"AA|", 6}, {"AA|As", 3}, {"AA,AK", 22}, {"AxAy,AxKy", 18}, {"AxKx", 4}, {"AK", 16},
-        {"[65~T9]", 80}, {"[T9~65]", 80}, {"[2A~54]", 64}, {"[22+]", 78}
+        {"[65~T9]", 80}, {"[T9~65]", 80}, {"[2A~54]", 64}, {"[22+]", 78},
+        // standard shorthand
+        {"KK+", 12}, {"22+", 78}, {"TT-77", 24}, {"77-TT", 24}, {"99-", 48}, {"AKs", 4}, {"AKo", 12}, {"KAs", 4},
+        {"A2s+", 48}, {"ATo+", 48}, {"QJ+", 16}, {"KTs+", 12}, {"A5s-A2s", 16}, {"KQo-K9o", 48}, {"K9-", 128},
+        {"AKs,AKo", 16}, {"AA,KK|As", 9}, {"QQ+,AKs", 22},
+        // old meanings, written in the general syntax
+        {"K+K", 22}, {"KsA", 4}, {"M", 696}, {"B", 696}, {"L", 1136}
       };
       for(auto & [range, expected] : counts) {
         RANGE::GenericRange r;
@@ -574,6 +580,26 @@ namespace TESTS {
         if(fast.get_range_vec() != expected)
           Fail("Range " + range + " N=" + std::to_string(N), "fast generator gives " + std::to_string(fast.get_range_vec().size())
               + " combos, reference " + std::to_string(expected.size()));
+      }
+
+      // Shorthand ranges must equal their spelled-out versions
+      for(auto [shorthand, explicit_range] : std::vector<std::pair<std::string,std::string>>{
+          {"A2s+", "A2s,A3s,A4s,A5s,A6s,A7s,A8s,A9s,ATs,AJs,AQs,AKs"}, {"AKs", "AxKx"}, {"AKo", "AxKy"},
+          {"88+", "88,99,TT,JJ,QQ,KK,AA"}, {"K9o-KJo", "K9o,KTo,KJo"} }) {
+        RANGE::GenericRange a, b;
+        a.generate_range(shorthand, 2);
+        b.generate_range(explicit_range, 2);
+        if(a.get_range_vec() != b.get_range_vec()) Fail("Range shorthand " + shorthand, "differs from " + explicit_range);
+      }
+      for(auto [range, n] : std::vector<std::pair<std::string,size_t>>{ {"AKs", 4894}, {"KK+", 13886} }) {
+        RANGE::GenericRange r;
+        r.generate_range(range, 4);
+        if(r.size() != n) Fail("Range " + range + " (4 cards)", "got " + std::to_string(r.size()) + " combos, expected " + std::to_string(n));
+      }
+      for(std::string bad : {"AKs-QJs", "AAs", "TT-7"}) {
+        bool threw = false;
+        try { RANGE::GenericRange r; r.generate_range(bad, 2); } catch(std::runtime_error &) { threw = true; }
+        if(not threw) Fail("Range " + bad, "invalid shorthand was accepted");
       }
 
       // Calling generate_range again on the same object replaces the range
