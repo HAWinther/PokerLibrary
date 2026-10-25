@@ -175,7 +175,7 @@ namespace EQUITY {
     inline void Showdown(const EVALUATOR & eval, int nplayers,
         std::array<std::array<Card, NCARDS + NCOMMUNITY>, MAX_PLAYERS> & cards, Accumulator & acc) {
       std::array<HandRanking, MAX_PLAYERS> rankings;
-      std::array<bool, MAX_PLAYERS> active;
+      std::array<bool, MAX_PLAYERS> active{};   // zero-initialised only to silence a GCC 11 false warning
       std::array<double, MAX_PLAYERS> total, low, high;
       for(int p = 0; p < nplayers; p++) {
         rankings[p] = eval.compute_hand_ranking(cards[p].data(), NCARDS, cards[p].data() + NCARDS, NCOMMUNITY);
