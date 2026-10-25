@@ -17,6 +17,8 @@
 #include "Tests.h"
 #include "TestsBruteForce.h"
 #include "Useful.h"
+#include "Equity.h"
+#include "Showdown.h"
 #include "Utils.h"
 
 int second_translation_unit_check() {

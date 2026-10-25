@@ -14,6 +14,7 @@
 #include "Player.h"
 #include "Evaluator.h"
 #include "DrawingStrategy.h"
+#include "Showdown.h"
 
 namespace GAME {
 
@@ -342,102 +343,6 @@ namespace GAME {
           return players[iplayer].get_hand_ranking(); 
         }
 
-        void determine_player_share_of_pot_low(bool print){
-
-          // Init
-          for(int i = 0; i < nplayers; i++) 
-            player_share_of_pot_low_high[i].first = 0.0;
-
-          // Find the lowest score
-          decltype(players[0].get_hand_ranking().hand_rank_low) min_hand_rank_low = -1;
-          for(int i = 0; i < nplayers; i++) {
-            if(not players[i].has_cards()) continue;
-            if(min_hand_rank_low == decltype(min_hand_rank_low)(-1))
-              min_hand_rank_low = players[i].get_hand_ranking().hand_rank_low;
-            else
-              min_hand_rank_low = std::min(min_hand_rank_low, players[i].get_hand_ranking().hand_rank_low);
-          }
-
-          // Count how many have this score
-          int nshare = 0;
-          for(int i = 0; i < nplayers; i++) {
-            if(not players[i].has_cards()) continue;
-            if(players[i].get_hand_ranking().hand_rank_low == min_hand_rank_low) nshare++;
-          }
-          // Assign score
-          for(int i = 0; i < nplayers; i++) {
-            if(not players[i].has_cards()) continue;
-            if(players[i].get_hand_ranking().hand_rank_low == min_hand_rank_low) player_share_of_pot_low_high[i].first += 1.0/double(nshare);
-          }
-
-#ifdef DEBUG_GAME
-          // Sanity check
-          double sum = 0.0;
-          for(int i = 0; i < nplayers; i++)
-            sum += player_share_of_pot_low_high[i].first;
-          if(fabs(sum - 1.0) > 1e-3) {
-            for(int i = 0; i < nplayers; i++) {
-              std::cout << "Player " << i << " gets " << player_share_of_pot_low_high[i].first << "\n";
-              if(players[i].has_cards())
-                print_hand_ranking(i);
-              else
-                std::cout << "Player " << i << " is folded\n";
-            }
-          }
-          assert(fabs(sum - 1.0) < 1e-3);
-#endif
-
-        }
-
-        void determine_player_share_of_pot_high(bool print){
-
-          // Init
-          for(int i = 0; i < nplayers; i++) 
-            player_share_of_pot_low_high[i].second = 0.0;
-
-          // Find the highest score
-          decltype(players[0].get_hand_ranking().hand_rank_high) max_hand_rank_high = -1;
-          for(int i = 0; i < nplayers; i++) {
-            if(not players[i].has_cards()) continue;
-            if(max_hand_rank_high == decltype(max_hand_rank_high)(-1))
-              max_hand_rank_high = players[i].get_hand_ranking().hand_rank_high;
-            else
-              max_hand_rank_high = std::max(max_hand_rank_high, players[i].get_hand_ranking().hand_rank_high);
-          }
-          // Count how many have this score
-          int nshare = 0;
-          for(int i = 0; i < nplayers; i++) { 
-            if(not players[i].has_cards()) continue;
-            if(players[i].get_hand_ranking().hand_rank_high == max_hand_rank_high) nshare++;
-          }
-
-          // Assign score
-          for(int i = 0; i < nplayers; i++) { 
-            if(not players[i].has_cards()) continue;
-            if(players[i].get_hand_ranking().hand_rank_high == max_hand_rank_high) {
-              player_share_of_pot_low_high[i].second += 1.0/double(nshare);
-            }
-          }
-
-#ifdef DEBUG_GAME
-          // Sanity check
-          double sum = 0.0;
-          for(int i = 0; i < nplayers; i++)
-            sum += player_share_of_pot_low_high[i].second;
-          if(fabs(sum - 1.0) > 1e-3) {
-            for(int i = 0; i < nplayers; i++) {
-              std::cout << "Player " << i << " gets " << player_share_of_pot_low_high[i].second << "\n";
-              if(players[i].has_cards()) {
-                print_hand_ranking(i);
-              } else {
-                std::cout << "Player " << i << " is folded\n";
-              }
-            }
-          }
-          assert(fabs(sum - 1.0) < 1e-3);
-#endif
-        }
-
         void determine_player_share_of_pot(bool print){
 
           // Compute hand rankings
@@ -446,67 +351,23 @@ namespace GAME {
               compute_hand_ranking(i);
           }
 
-          // Check if high/low hands exists (if the game allows it and if qualifiers are met)
+          // Split the pot (shared with the equity engine, see Showdown.h)
+          std::vector<HandRanking> rankings(nplayers);
+          std::unique_ptr<bool[]> active(new bool[nplayers]);
+          for(int i = 0; i < nplayers; i++) {
+            rankings[i] = players[i].get_hand_ranking();
+            active[i] = players[i].has_cards();
+          }
+          std::vector<double> total(nplayers), low(nplayers), high(nplayers);
+          SHOWDOWN::SplitPot(eval, rankings.data(), active.get(), nplayers,
+              total.data(), low.data(), high.data());
+          player_share_of_pot = total;
+          player_share_of_pot_low_high.resize(nplayers);
           has_low = false, has_high = false;
           for(int i = 0; i < nplayers; i++) {
-            if(players[i].has_cards() and eval.has_low(players[i].get_hand_ranking())) {
-              has_low = true; break;
-            }
-          }
-          for(int i = 0; i < nplayers; i++) {
-            if(players[i].has_cards() and eval.has_high(players[i].get_hand_ranking())) {
-              has_high = true; break;
-            }
-          }
-
-          // Init
-          player_share_of_pot_low_high = std::vector<std::pair<double,double>>(nplayers,{0.0,0.0});
-          player_share_of_pot = std::vector<double>(nplayers,0.0);
-
-          // In case we have a split pot game
-          double factor_low = has_low ? 1.0 : 0.0;
-          double factor_high = has_high ? 1.0 : 0.0;
-          if(has_low and has_high) {
-            factor_low = factor_high = 0.5;
-          }
-
-          // LOW
-          if(has_low) {
-            determine_player_share_of_pot_low(print);
-            for(int i = 0; i < nplayers; i++) {
-              double current = player_share_of_pot_low_high[i].first * factor_low;
-              player_share_of_pot[i] += current;
-            }
-          }
-          // HIGH
-          if(has_high) {
-            determine_player_share_of_pot_high(print);
-            for(int i = 0; i < nplayers; i++) {
-              double current = player_share_of_pot_low_high[i].second * factor_high;
-              player_share_of_pot[i] += current;
-            }
-          }
-
-          // In no hands qualify for either way then they get an equal amount back
-          // Another option here is to let the best hand (that did not meet the qualifier win)
-          if( (not has_low) and (not has_high) ) {
-
-#ifdef DEBUG_GAME
-            std::cout << "No qualifying hand. High hand backup: \n";
-            for(int i = 0; i < nplayers; i++) {
-              std::cout << "Player " << i << " ";
-              std::cout << "High:  " << players[i].get_hand_ranking().hand_rank_high << " ";
-              std::cout << "High*: " << players[i].get_hand_ranking().hand_rank_high_backup << " ";
-              std::cout << "Low:   " << players[i].get_hand_ranking().hand_rank_low << "\n";
-            }
-#endif
-
-            // Split equally between the players still in the hand
-            int nactive = 0;
-            for(int i = 0; i < nplayers; i++) nactive += players[i].has_cards();
-            for(int i = 0; i < nplayers; i++) {
-              if(players[i].has_cards()) player_share_of_pot[i] += 1.0/double(nactive);
-            }
+            player_share_of_pot_low_high[i] = {low[i], high[i]};
+            has_low = has_low or (active[i] and eval.has_low(rankings[i]));
+            has_high = has_high or (active[i] and eval.has_high(rankings[i]));
           }
 
 #ifdef DEBUG_GAME

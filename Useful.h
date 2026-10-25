@@ -14,6 +14,7 @@
 #include "Game.h"
 #include "DrawingStrategy.h"
 #include "Range.h"
+#include "Equity.h"
 
 namespace GAMEPLAY {
 
@@ -21,6 +22,46 @@ namespace GAMEPLAY {
   template<int N>
     using Player = PLAYERS::Player<N>;
   
+  //=====================================================================================
+  // The original equity functions, kept for compatibility. They now run on the equity engine in
+  // Equity.h (exact when cheap, otherwise Monte Carlo on all cores) and print the same report as before.
+  // For new code use EQUITY::CalculateEquity / EQUITY::CalculateRangeEquity, which return the results
+  // (with standard errors) instead of printing them.
+  // `verbose` (printing every simulated hand) is no longer supported and is ignored.
+  //=====================================================================================
+  namespace detail {
+    inline void PrintLegacyEquityReport(const std::string & title, const std::string & what, const EQUITY::EquityResult & r,
+        const std::vector<std::string> & labels, const std::vector<double> & equity, int ncards, int ncommunity,
+        const std::string & board, bool high_game, bool low_game) {
+      std::cout << "==============================================================================\n";
+      std::cout << title << " :: " << r.game << "\n";
+      std::cout << "For a scenario with " << ncards << " holecards and " << ncommunity << " community cards.\n";
+      std::cout << "The board has the fixed cards [" << board << "] and players have fixed holecards given below\n";
+      std::cout << (r.exact ? "Exact enumeration of " : "Monte Carlo with ") << r.showdowns << " showdowns\n";
+      for(size_t i = 0; i < r.players.size(); i++) {
+        std::cout << what << ": [" << labels[i] << "] has " << equity[i] * 100 << "% equity";
+        if(not r.exact) std::cout << " (+- " << r.players[i].std_error * 100 << "%)";
+        std::cout << "\n";
+        if(high_game) {
+          std::cout << "                     High-win: " << r.players[i].win_high * 100 << "%\n";
+          std::cout << "                     High-tie: " << r.players[i].tie_high * 100 << "%\n";
+        }
+        if(low_game) {
+          std::cout << "                      Low-win: " << r.players[i].win_low * 100 << "%\n";
+          std::cout << "                      Low-tie: " << r.players[i].tie_low * 100 << "%\n";
+        }
+      }
+      std::cout << "==============================================================================\n\n";
+    }
+
+    // Equity truncated to 4 decimals, as the old functions returned it
+    inline std::vector<double> LegacyEquityVector(const EQUITY::EquityResult & r) {
+      std::vector<double> equity;
+      for(auto & p : r.players) equity.push_back(int(10000 * p.equity) / 10000.);
+      return equity;
+    }
+  }
+
   template<class EVALUATOR, int NCARDS, int NCOMMUNITY_CARDS>
     std::vector<double> ComputeEquityRanges(
         std::vector<std::string> ranges_str = {""}, 
@@ -28,146 +69,20 @@ namespace GAMEPLAY {
         int ntries = 1000000, 
         int n_drawing_rounds = 0,
         std::vector<std::shared_ptr<STRATEGY::DrawingStrategy>> ds_vec = {},
-        bool verbose = false) {
-
-      const int nplayers = ranges_str.size();
-      GAME::Game<EVALUATOR, NCARDS, NCOMMUNITY_CARDS> g(nplayers);
-  
-      // Set up the ranges
-      std::vector<RANGE::GenericRange> ranges(nplayers);
-      for(int i = 0; i < nplayers; i++) {
-        ranges[i].generate_range(ranges_str[i], NCARDS);
-      }
-
-      // For draw-games
-      if(n_drawing_rounds > 0) {
-        assert(ds_vec.size() == ranges_str.size());
-        for(int i = 0; i < ds_vec.size(); i++)
-          g.assign_drawing_strategy(i, ds_vec[i]);
-      }
-
-      // Sanity checks
-      int ncards_needed_per_hand = NCOMMUNITY_CARDS + nplayers * NCARDS - board.size()/2;
-      assert(board.size() / 2 <= NCOMMUNITY_CARDS and board.size() % 2 == 0);
-
-      // The equity of each hand
-      std::vector<double> player_share(nplayers,0.0);
-      std::vector<double> player_win_high(nplayers,0.0);
-      std::vector<double> player_tie_high(nplayers,0.0);
-      std::vector<double> player_win_low(nplayers,0.0);
-      std::vector<double> player_tie_low(nplayers,0.0);
-
+        [[maybe_unused]] bool verbose = false) {
+      std::vector<EQUITY::HandSpec> specs;
+      for(auto & r : ranges_str) specs.push_back(EQUITY::HandSpec::Range(r, NCARDS));
+      EQUITY::EquityOptions options;
+      options.trials = ntries;
+      options.n_drawing_rounds = n_drawing_rounds;
+      options.strategies = ds_vec;
+      auto r = EQUITY::CalculateEquity<EVALUATOR, NCARDS, NCOMMUNITY_CARDS>(specs, board, options);
+      auto equity = detail::LegacyEquityVector(r);
       EVALUATOR e;
-      const bool high_game = e.high_game(), low_game = e.low_game();
-
-      // Run n boards. We continue to use the same deck until we have no more cards and then we 
-      // shuffle it to save time on the shuffling
-      for(int i = 0; i < ntries; i++) {
-        if(board != "") 
-          g.assign_board(board);
-
-        // Sample one hand for every player from their range. If any two hands (or a hand and the board)
-        // share a card we reject the *whole* deal and start over. Rejecting only the colliding player
-        // (as before) biases the distribution of the players that are sampled last.
-        auto cards_to_mask = [](const std::string & cards) {
-          uint64_t mask = 0;
-          for(size_t k = 0; k + 1 < cards.size(); k += 2) {
-            Card c(cards.substr(k, 2));
-            mask |= uint64_t(1) << (c.get_rank() + Card::NRANKS * c.get_suit());
-          }
-          return mask;
-        };
-        const uint64_t board_mask = cards_to_mask(board);
-        std::vector<std::string> hands(nplayers);
-        for(int niter = 0; ; niter++) {
-          if(niter == 100000) 
-            throw std::runtime_error("Failed to select non-overlapping hands from the ranges after 100000 tries");
-          uint64_t used = board_mask;
-          bool ok = true;
-          for(int j = 0; j < nplayers and ok; j++) {
-            hands[j] = ranges[j].get_random_element();
-            const uint64_t m = cards_to_mask(hands[j]);
-            ok = (m & used) == 0;
-            used |= m;
-          }
-          if(ok) break;
-        }
-
-        // Assign hands
-        for(int j = 0; j < nplayers; j++) {
-          g.assign_hand(j,hands[j]);
-        }
-        
-        // In case the range does not fill the whole hand
-        // g.deal_cards();
-        
-        // Deal the board
-        g.deal_board();
-        if(verbose) {
-          g.print_hands();
-          g.print_board();
-        }
-
-        // For draw games
-        for(int j = 0; j < n_drawing_rounds; j++)
-          g.draw_cards();
-
-        // Compute share of current pot
-        g.determine_player_share_of_pot(verbose);
-        auto current_player_share = g.get_player_share_of_pot();
-        auto current_player_share_low_high = g.get_player_share_of_pot_low_high();
-        for(int j = 0; j < nplayers; j++) {
-          player_share[j] += current_player_share[j];
-          if(low_game) {
-            player_win_low[j] += current_player_share_low_high[j].first > 0.99;
-            player_tie_low[j] += current_player_share_low_high[j].first > 0.0 and current_player_share_low_high[j].first < 0.51;
-          }
-          if(high_game) {
-            player_win_high[j] += current_player_share_low_high[j].second > 0.99;
-            player_tie_high[j] += current_player_share_low_high[j].second > 0.0 and current_player_share_low_high[j].second < 0.51;
-          }
-        }
-
-        g.reset();
-      }
-
-      // Compute equity rounded to 2 decimal digits
-      std::vector<double> equity(nplayers);
-      for(int i = 0; i < nplayers; i++) {
-        equity[i] = player_share[i] / double(ntries);
-        equity[i] = int(10000 * equity[i]) / 10000.;
-        if(high_game) {
-          player_win_high[i] /= double(ntries);
-          player_tie_high[i] /= double(ntries);
-        }
-        if(low_game) {
-          player_win_low[i] /= double(ntries);
-          player_tie_low[i] /= double(ntries);
-        }
-      }
-
-      // Print to screen
-      std::cout << "==============================================================================\n";
-      std::cout << "ComputeEquityRange :: " << e.get_name() << "\n";
-      std::cout << "For a scenario with " << NCARDS << " holecards and " << NCOMMUNITY_CARDS << " community cards.\n";
-      std::cout << "The board has the fixed cards [" << board << "] and players have fixed holecards given below\n";
-      for(int i = 0; i < nplayers; i++) {
-        std::cout << "Range: [" << ranges_str[i] << "] has " << equity[i] * 100 << "% equity\n";
-        if(high_game) {
-          std::cout << "                     High-win: " << player_win_high[i] * 100 << "%\n";
-          std::cout << "                     High-tie: " << player_tie_high[i] * 100 << "%\n";
-        }
-        if(low_game) {
-          std::cout << "                      Low-win: " << player_win_low[i] * 100 << "%\n";
-          std::cout << "                      Low-tie: " << player_tie_low[i] * 100 << "%\n";
-        }
-      }
-      std::cout << "==============================================================================\n";
-      std::cout << "\n";
-
+      detail::PrintLegacyEquityReport("ComputeEquityRange", "Range", r, ranges_str, equity, NCARDS, NCOMMUNITY_CARDS,
+          board, e.high_game(), e.low_game());
       return equity;
     }
-
 
   template<class EVALUATOR, int NCARDS, int NCOMMUNITY_CARDS>
     std::vector<double> ComputeEquity(
@@ -176,117 +91,16 @@ namespace GAMEPLAY {
         int ntries = 1000000, 
         int n_drawing_rounds = 0,
         std::vector<std::shared_ptr<STRATEGY::DrawingStrategy>> ds_vec = {},
-        bool verbose = false) {
-
-      const int nplayers = hands.size();
-      GAME::Game<EVALUATOR, NCARDS, NCOMMUNITY_CARDS> g(nplayers);
-
-      // For draw-games
-      if(n_drawing_rounds > 0) {
-        assert(ds_vec.size() == hands.size());
-        for(int i = 0; i < ds_vec.size(); i++)
-          g.assign_drawing_strategy(i, ds_vec[i]);
-      }
-
-      // Sanity checks
-      int ncards_needed_per_hand = NCOMMUNITY_CARDS + nplayers * NCARDS - board.size()/2;
-      for(size_t i = 0; i < hands.size(); i++) {
-        assert(hands[i].size() / 2 <= NCARDS and hands[i].size() % 2 == 0);
-        ncards_needed_per_hand -= hands[i].size()/2;
-      }
-      assert(board.size() / 2 <= NCOMMUNITY_CARDS and board.size() % 2 == 0);
-
-      // The equity of each hand
-      std::vector<double> player_share(nplayers,0.0);
-      std::vector<double> player_win_high(nplayers,0.0);
-      std::vector<double> player_tie_high(nplayers,0.0);
-      std::vector<double> player_win_low(nplayers,0.0);
-      std::vector<double> player_tie_low(nplayers,0.0);
-
-      // Assign hand
-      for(int i = 0; i < nplayers; i++)
-        g.assign_hand(i,hands[i]);
-      if(board != "") 
-        g.assign_board(board);
-
+        [[maybe_unused]] bool verbose = false) {
+      EQUITY::EquityOptions options;
+      options.trials = ntries;
+      options.n_drawing_rounds = n_drawing_rounds;
+      options.strategies = ds_vec;
+      auto r = EQUITY::CalculateEquity<EVALUATOR, NCARDS, NCOMMUNITY_CARDS>(hands, board, options);
+      auto equity = detail::LegacyEquityVector(r);
       EVALUATOR e;
-      const bool high_game = e.high_game(), low_game = e.low_game();
-
-      // Run n boards. We continue to use the same deck until we have no more cards and then we 
-      // shuffle it to save time on the shuffling
-      for(int i = 0; i < ntries; i++) {
-        g.deal_cards();
-        g.deal_board();
-        if(verbose) {
-          g.print_hands();
-          g.print_board();
-        }
-
-        // For draw games
-        for(int j = 0; j < n_drawing_rounds; j++)
-          g.draw_cards();
-
-        // Compute share of current pot
-        g.determine_player_share_of_pot(verbose);
-        auto current_player_share = g.get_player_share_of_pot();
-        auto current_player_share_low_high = g.get_player_share_of_pot_low_high();
-        for(int j = 0; j < nplayers; j++) {
-          player_share[j] += current_player_share[j];
-          if(low_game) {
-            player_win_low[j] += current_player_share_low_high[j].first > 0.99;
-            player_tie_low[j] += current_player_share_low_high[j].first > 0.0 and current_player_share_low_high[j].first < 0.51;
-          }
-          if(high_game) {
-            player_win_high[j] += current_player_share_low_high[j].second > 0.99;
-            player_tie_high[j] += current_player_share_low_high[j].second > 0.0 and current_player_share_low_high[j].second < 0.51;
-          }
-        }
-
-        // Discard the cards we dealt
-        g.discard_non_assigned_player_cards();
-        g.discard_non_assigned_board();
-
-        // Shuffle if needed
-        if(g.get_deck_size() < ncards_needed_per_hand) {
-          g.add_discards_to_deck();
-          g.shuffle();
-        }
-      }
-
-      // Compute equity rounded to 2 decimal digits
-      std::vector<double> equity(nplayers);
-      for(int i = 0; i < nplayers; i++) {
-        equity[i] = player_share[i] / double(ntries);
-        equity[i] = int(10000 * equity[i]) / 10000.;
-        if(high_game) {
-          player_win_high[i] /= double(ntries);
-          player_tie_high[i] /= double(ntries);
-        }
-        if(low_game) {
-          player_win_low[i] /= double(ntries);
-          player_tie_low[i] /= double(ntries);
-        }
-      }
-
-      // Print to screen
-      std::cout << "==============================================================================\n";
-      std::cout << "ComputeEquity :: " << e.get_name() << "\n";
-      std::cout << "For a scenario with " << NCARDS << " holecards and " << NCOMMUNITY_CARDS << " community cards.\n";
-      std::cout << "The board has the fixed cards [" << board << "] and players have fixed holecards given below\n";
-      for(int i = 0; i < nplayers; i++) {
-        std::cout << "Hand: [" << hands[i] << "] has " << equity[i] * 100 << "% equity\n";
-        if(high_game) {
-          std::cout << "                     High-win: " << player_win_high[i] * 100 << "%\n";
-          std::cout << "                     High-tie: " << player_tie_high[i] * 100 << "%\n";
-        }
-        if(low_game) {
-          std::cout << "                      Low-win: " << player_win_low[i] * 100 << "%\n";
-          std::cout << "                      Low-tie: " << player_tie_low[i] * 100 << "%\n";
-        }
-      }
-      std::cout << "==============================================================================\n";
-      std::cout << "\n";
-
+      detail::PrintLegacyEquityReport("ComputeEquity", "Hand", r, hands, equity, NCARDS, NCOMMUNITY_CARDS,
+          board, e.high_game(), e.low_game());
       return equity;
     }
 
@@ -347,6 +161,16 @@ namespace GAMEPLAY {
 
         // Store the ranking
         rankings.push_back( g.get_hand_ranking(0) );
+
+        // In a draw game the drawing strategy reorders and replaces cards, so the "assigned" cards are no
+        // longer at the front of the hand: start the next hand from scratch (before, the next hand started
+        // from whatever cards were left in those positions)
+        if(n_drawing_rounds > 0) {
+          g.reset();
+          if(hand != "") g.assign_hand(0, hand);
+          if(board != "") g.assign_board(board);
+          continue;
+        }
 
         // Discard the cards we dealt
         g.discard_non_assigned_player_cards();

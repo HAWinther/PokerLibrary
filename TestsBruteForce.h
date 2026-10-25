@@ -39,6 +39,8 @@
 #include "EvaluatorBadugi.h"
 #include "EvaluatorHighLow.h"
 #include "Useful.h"
+#include "Equity.h"
+#include "Showdown.h"
 
 namespace TESTS {
   namespace BruteForce {
@@ -349,16 +351,142 @@ namespace TESTS {
       return share / nboards;
     }
 
-    inline void TestEquityAgainstExact(int ntries = 200000) {
-      std::cout << "BruteForce: Monte Carlo equity vs exact enumeration\n";
+    // Exact equity of range vs range on a flop, by plain enumeration (independent of Equity.h)
+    inline double ExactHoldemRangeEquityOnFlop(const std::string & r1, const std::string & r2, const std::string & flop) {
+      RANGE::GenericRange a, b;
+      a.generate_range(r1, 2);
+      b.generate_range(r2, 2);
+      auto board = CARDS::CreateCards(flop.substr(0,2) + " " + flop.substr(2,2) + " " + flop.substr(4,2));
+      double share = 0.0; long n = 0;
+      for(uint64_t ma : a.get_range_masks()) for(uint64_t mb : b.get_range_masks()) {
+        uint64_t used = ma | mb;
+        for(auto & c : board) used |= uint64_t(1) << (c.get_rank() + 13 * c.get_suit());
+        if(std::popcount(used) != 7) continue;   // collision
+        std::vector<Card> ca, cb, rest;
+        for(int i = 0; i < 52; i++) {
+          if(ma >> i & 1) ca.push_back(Card(i));
+          if(mb >> i & 1) cb.push_back(Card(i));
+          if(not (used >> i & 1)) rest.push_back(Card(i));
+        }
+        for(size_t x = 0; x < rest.size(); x++) for(size_t y = x + 1; y < rest.size(); y++) {
+          std::vector<Card> ha = ca, hb = cb;
+          for(auto & c : board) { ha.push_back(c); hb.push_back(c); }
+          ha.push_back(rest[x]); ha.push_back(rest[y]); hb.push_back(rest[x]); hb.push_back(rest[y]);
+          auto ra = EVALUATORS::HighPoker::ComputeRankingHigh(ha.data(), 7), rb = EVALUATORS::HighPoker::ComputeRankingHigh(hb.data(), 7);
+          share += ra > rb ? 1.0 : (ra == rb ? 0.5 : 0.0);
+          n++;
+        }
+      }
+      return share / n;
+    }
+
+    // Badugi with 3 draws, by the simplest possible simulation (fresh deck every hand), independent of Equity.h
+    inline double SimpleBadugiDrawEquity(const std::string & h1, const std::string & h2, int ntries, unsigned seed) {
+      std::mt19937_64 rng(seed);
+      STRATEGY::DrawingStrategyBadugiFiducial s;
+      auto a0 = CARDS::CreateCards(h1), b0 = CARDS::CreateCards(h2);
+      double share = 0;
+      for(int t = 0; t < ntries; t++) {
+        std::vector<Card> deck;
+        for(int i = 0; i < 52; i++) {
+          Card c(i); bool used = false;
+          for(auto & x : a0) used = used or x.get_card_bits() == c.get_card_bits();
+          for(auto & x : b0) used = used or x.get_card_bits() == c.get_card_bits();
+          if(not used) deck.push_back(c);
+        }
+        std::shuffle(deck.begin(), deck.end(), rng);
+        size_t top = 0;
+        std::array<Card,4> a, b;
+        int k = 0; for(auto & c : a0) a[k++] = c; while(k < 4) a[k++] = deck[top++];
+        k = 0; for(auto & c : b0) b[k++] = c; while(k < 4) b[k++] = deck[top++];
+        for(int round = 0; round < 3; round++) {
+          int keep;
+          s.apply_drawing_strategy(round, a.data(), 4, keep); for(int i = keep; i < 4; i++) a[i] = deck[top++];
+          s.apply_drawing_strategy(round, b.data(), 4, keep); for(int i = keep; i < 4; i++) b[i] = deck[top++];
+        }
+        auto ra = EVALUATORS::Badugi::ComputeRankingBadugi(a.data(), 4, false), rb = EVALUATORS::Badugi::ComputeRankingBadugi(b.data(), 4, false);
+        share += ra < rb ? 1.0 : (ra == rb ? 0.5 : 0.0);
+      }
+      return share / ntries;
+    }
+
+    inline void CheckClose(const std::string & test, double value, double expected, double tolerance) {
+      if(std::fabs(value - expected) > tolerance)
+        Fail(test, "got " + std::to_string(value) + ", expected " + std::to_string(expected) + " (tolerance " + std::to_string(tolerance) + ")");
+    }
+
+    inline void TestEquityAgainstExact(int ntries = 400000) {
+      std::cout << "BruteForce: equity engine vs exact enumeration and independent simulations\n";
+      using EVALUATORS::HighPoker::EvaluatorHighPoker;
+      EQUITY::EquityOptions mc;
+      mc.allow_exact = false;
+      mc.trials = ntries;
+      mc.seed = 12345;
+
+      // Fixed hands preflop: the engine's exact mode must equal the reference to rounding, Monte Carlo within 5 sigma
       for(auto hands : std::vector<std::pair<std::string,std::string>>{ {"AsAh","KsKh"}, {"AhKh","7c2d"}, {"Td9d","8c8s"} }) {
         const double exact = ExactHoldemEquity(hands.first, hands.second);
-        auto eq = GAMEPLAY::ComputeEquity<EVALUATORS::HighPoker::EvaluatorHighPoker, 2, 5>({hands.first, hands.second}, "", ntries);
-        // ComputeEquity truncates to 4 decimals; allow 5 standard deviations
-        const double sigma = std::sqrt(exact * (1.0 - exact) / ntries);
-        if(std::fabs(eq[0] - exact) > 5 * sigma + 1e-4)
-          Fail("Equity " + hands.first + " vs " + hands.second, "Monte Carlo " + std::to_string(eq[0]) + " exact " + std::to_string(exact));
-        std::cout << "  " << hands.first << " vs " << hands.second << ": exact " << exact << ", Monte Carlo " << eq[0] << "\n";
+        const std::string name = "Equity " + hands.first + " vs " + hands.second;
+        auto r = EQUITY::CalculateEquity<EvaluatorHighPoker, 2, 5>(std::vector<std::string>{hands.first, hands.second});
+        if(not r.exact) Fail(name, "expected exact enumeration");
+        CheckClose(name + " (exact)", r.players[0].equity, exact, 1e-12);
+        CheckClose(name + " (exact, sums to 1)", r.players[0].equity + r.players[1].equity, 1.0, 1e-12);
+        auto m = EQUITY::CalculateEquity<EvaluatorHighPoker, 2, 5>(std::vector<std::string>{hands.first, hands.second}, "", mc);
+        CheckClose(name + " (Monte Carlo)", m.players[0].equity, exact, 5 * m.players[0].std_error + 1e-9);
+        std::cout << "  " << hands.first << " vs " << hands.second << ": exact " << exact << ", Monte Carlo "
+                  << m.players[0].equity << " +- " << m.players[0].std_error << "\n";
+      }
+
+      // Ranges on a flop: exact (engine) vs exact (plain enumeration), and Monte Carlo
+      for(auto c : std::vector<std::array<std::string,3>>{ {"AA","KK","Kd7c2s"}, {"AxKx,QQ","JJ,AK","Ah9h2c"} }) {
+        const double exact = ExactHoldemRangeEquityOnFlop(c[0], c[1], c[2]);
+        const std::string name = "Range equity " + c[0] + " vs " + c[1] + " on " + c[2];
+        auto r = EQUITY::CalculateRangeEquity<EvaluatorHighPoker, 2, 5>({c[0], c[1]}, c[2]);
+        if(not r.exact) Fail(name, "expected exact enumeration");
+        CheckClose(name + " (exact)", r.players[0].equity, exact, 1e-12);
+        auto m = EQUITY::CalculateRangeEquity<EvaluatorHighPoker, 2, 5>({c[0], c[1]}, c[2], mc);
+        CheckClose(name + " (Monte Carlo)", m.players[0].equity, exact, 5 * m.players[0].std_error + 1e-9);
+        std::cout << "  " << c[0] << " vs " << c[1] << " on " << c[2] << ": exact " << exact << ", Monte Carlo " << m.players[0].equity << "\n";
+      }
+
+      // Omaha hi-lo, 3 players on a flop: exact vs Monte Carlo, and shares sum to 1
+      {
+        std::vector<std::string> hands{"As2s3h4h", "KdKcQdQc", "9h8h7c6c"};
+        auto r = EQUITY::CalculateEquity<EVALUATORS::Omaha::EvaluatorOmahaHighLow, 4, 5>(hands, "5d6sJc");
+        auto m = EQUITY::CalculateEquity<EVALUATORS::Omaha::EvaluatorOmahaHighLow, 4, 5>(hands, "5d6sJc", mc);
+        double sum = 0;
+        for(int p = 0; p < 3; p++) {
+          sum += r.players[p].equity;
+          CheckClose("Omaha hi-lo player " + std::to_string(p+1), m.players[p].equity, r.players[p].equity, 5 * m.players[p].std_error + 1e-9);
+        }
+        CheckClose("Omaha hi-lo shares", sum, 1.0, 1e-9);
+      }
+
+      // Draw game (Badugi, 3 draws) vs the simplest possible simulation
+      {
+        auto s = std::make_shared<STRATEGY::DrawingStrategyBadugiFiducial>();
+        EQUITY::EquityOptions draw = mc;
+        draw.n_drawing_rounds = 3;
+        draw.strategies = {s, s};
+        auto m = EQUITY::CalculateEquity<EVALUATORS::Badugi::EvaluatorBadugi, 4, 0>(std::vector<std::string>{"As2h3d", "Kc"}, "", draw);
+        const int nref = 400000;
+        const double ref = SimpleBadugiDrawEquity("As 2h 3d", "Kc", nref, 777);
+        const double sigma = std::sqrt(m.players[0].std_error * m.players[0].std_error + ref * (1 - ref) / nref);
+        CheckClose("Badugi draw equity", m.players[0].equity, ref, 5 * sigma);
+        std::cout << "  Badugi As2h3d vs Kc (3 draws): engine " << m.players[0].equity << ", simple simulation " << ref << "\n";
+      }
+
+      // Qualifiers: a hand that does not qualify for high can never win the high half
+      {
+        EVALUATORS::HighLow::EvaluatorHighA5Low<8,6> archie;  // high needs a pair of 6s or better
+        auto no_pair = CARDS::CreateCards("Ks Qh 9d 7c 4s 3h 2d");  // high card only: no high; 9-7-4-3-2: no 8-low
+        auto nines = CARDS::CreateCards("9s 9h Kd Qc Js Th 8d");    // pair of 9s qualifies for high, no low
+        std::array<EVALUATORS::HandRanking,2> r{archie.compute_hand_ranking(no_pair.data(), 7), archie.compute_hand_ranking(nines.data(), 7)};
+        std::array<bool,2> active{true, true};
+        std::array<double,2> total, low, high;
+        SHOWDOWN::SplitPot(archie, r.data(), active.data(), 2, total.data(), low.data(), high.data());
+        if(high[0] != 0.0 or high[1] != 1.0) Fail("Qualifier", "a non-qualifying hand won (part of) the high half");
+        CheckClose("Qualifier total", total[0] + total[1], 1.0, 1e-12);
       }
       std::cout << "BruteForce: equity tests passed\n";
     }

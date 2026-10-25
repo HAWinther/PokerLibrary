@@ -6,6 +6,8 @@ add_library(pokerlib INTERFACE)
 add_library(poker::pokerlib ALIAS pokerlib)
 target_include_directories(pokerlib INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(pokerlib INTERFACE cxx_std_20)
+find_package(Threads REQUIRED)
+target_link_libraries(pokerlib INTERFACE Threads::Threads)
 
 option(POKER_BUILD_TESTS "Build the test runner" ${PROJECT_IS_TOP_LEVEL})
 option(POKER_SANITIZE "Build the tests with AddressSanitizer + UndefinedBehaviorSanitizer" OFF)

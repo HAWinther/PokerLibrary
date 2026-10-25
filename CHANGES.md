@@ -72,3 +72,30 @@ range strings, using the old algorithm kept as `generate_range_reference()`.
   silently dropped hands (48 of 64). They now throw an error explaining the problem; `[2A~54]` gives A2, 32, 43, 54.
 - Calling `generate_range` twice on the same object merged the new range into the old one. It now replaces it.
 - Removed the debug printing that ran on every span (`For {..} pos = ...` and the rank dumps).
+
+# Equity engine (Equity.h)
+
+`EQUITY::CalculateEquity` / `EQUITY::CalculateRangeEquity` replace the simulation loops in `Useful.h`:
+
+- Players can be fixed hands, partly known hands, random hands or ranges, with an optional fixed board.
+  Hands that would share a card are never dealt together (the whole deal is rejected), so every valid
+  combination is equally likely.
+- **Exact** when every hand is complete and there are at most `max_exact_showdowns` (5 M) showdowns,
+  e.g. two fixed hold'em hands preflop (1.7 M boards), any ranges on the flop, 3-way Omaha preflop.
+- Otherwise **Monte Carlo** on all cores, deterministic for a given `seed`, with the standard error of each equity.
+- Returns an `EquityResult` (equity, standard error, high/low win and tie rates) instead of printing; `PrintEquity` prints it.
+- Draw games: `n_drawing_rounds` plus one `DrawingStrategy` per player.
+
+`GAMEPLAY::ComputeEquity` and `ComputeEquityRanges` keep their signatures and printed report but now run on
+the engine (`verbose` is ignored).
+
+Speed (2-core machine): hold'em heads-up 3.8 M showdowns/s per thread (was 2.3 M/s); range vs range
+6-9x faster; heads-up preflop with fixed hands is exact in 0.3 s.
+
+## Bugs fixed
+- **Draw games with fixed or partly known hands were wrong** (e.g. Badugi As2h3d vs Kc with 3 draws: 73.7%
+  instead of 78.2%). After a draw, the old loop started the next hand from whatever cards the strategy had
+  left in the "fixed" positions. This also affected `ProbabillityOfGettingRank` for draw games, which is fixed too.
+- **Hi/lo games with a high qualifier (Archie)**: a hand that did not qualify for high was stored as the
+  largest value and so *won* the high half against a qualifying hand. Pot splitting is now in `Showdown.h`,
+  used by both `Game` and the engine, and only qualifying hands can win a half.

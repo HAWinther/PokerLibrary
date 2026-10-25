@@ -17,6 +17,32 @@ add_subdirectory(PokerLibrary)
 target_link_libraries(my_program PRIVATE poker::pokerlib)
 ```
 
+## Equity
+
+```cpp
+#include "Equity.h"
+#include "EvaluatorHigh.h"
+using EVALUATORS::HighPoker::EvaluatorHighPoker;
+
+// Two fixed hands preflop: exact (1.7 M boards, ~0.3 s)
+auto r = EQUITY::CalculateEquity<EvaluatorHighPoker, 2, 5>(std::vector<std::string>{"AsAh", "KsKh"});
+
+// Range vs range on a flop, and a fixed hand vs a range with options
+auto r2 = EQUITY::CalculateRangeEquity<EvaluatorHighPoker, 2, 5>({"AA,KK", "AKs,QQ"}, "Kd7c2s");
+EQUITY::EquityOptions opt;
+opt.trials = 5000000;   // Monte Carlo showdowns when exact enumeration is too expensive
+opt.seed = 42;          // reproducible
+auto r3 = EQUITY::CalculateEquity<EvaluatorHighPoker, 2, 5>(
+    {EQUITY::HandSpec::Cards("AhKh"), EQUITY::HandSpec::Range("22+", 2)}, "", opt);
+
+EQUITY::PrintEquity(r3);
+double eq = r3.players[0].equity, err = r3.players[0].std_error;
+```
+
+The template parameters are the evaluator, the number of hole cards and the number of board cards
+(e.g. `EvaluatorOmahaHighLow, 4, 5` or `EvaluatorBadugi, 4, 0` with `opt.n_drawing_rounds = 3` and one
+drawing strategy per player in `opt.strategies`).
+
 ## Building and running the tests
 
 ```sh
