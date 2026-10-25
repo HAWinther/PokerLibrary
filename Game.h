@@ -122,7 +122,7 @@ namespace GAME {
             players[iplayer].assign_card(c);
             deck.remove_card(c);
           }
-          assert(iplayer < nassigned_player_cards.size());
+          assert(iplayer < int(nassigned_player_cards.size()));
           nassigned_player_cards[iplayer] = ncards;
         }
 

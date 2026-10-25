@@ -17,7 +17,7 @@
 #include "Card.h"
 #include "BitOPS.h"
 #include "Evaluator.h"
-#include "Utils.h"
+#include "CardCombos.h"
 
 namespace RANGE {
 
@@ -148,7 +148,7 @@ namespace RANGE {
   inline std::function<bool(Card*,int,Params&)> atleast_one_pair = [](Card *cs, int n, Params & p) {
     return not no_pairs(cs, n, p);
   };
-  inline std::function<bool(Card*,int,Params&)> atleast_two_pair = [](Card *cs, int n, Params & p) {
+  inline std::function<bool(Card*,int,Params&)> atleast_two_pair = [](Card *cs, int n, Params & /*p*/) {
     assert(n <= 5);
     if(n == 0) return true;
     EVALUATORS::CARD_TYPE rank_bits = cs[0].get_rank_bits();
@@ -156,7 +156,7 @@ namespace RANGE {
       rank_bits |= cs[i].get_rank_bits();
     return BitOPS::count_set_bits(rank_bits) <= n - 2;
   };
-  inline std::function<bool(Card*,int,Params&)> quads = [](Card *cs, int n, Params & p) {
+  inline std::function<bool(Card*,int,Params&)> quads = [](Card *cs, int n, Params & /*p*/) {
     assert(n <= 5);
     if(n == 0) return true;
     EVALUATORS::CARD_TYPE rank_bits = cs[0].get_rank_bits();
@@ -216,7 +216,7 @@ namespace RANGE {
   inline std::function<bool(Card&,int,int)> specific_card = [](Card & c, int rank, int suit) {
     return c.get_rank() == rank and c.get_suit() == suit;
   };
-  inline std::function<bool(Card&)> no_constraint = [](Card & c) {
+  inline std::function<bool(Card&)> no_constraint = [](Card & /*c*/) {
     return true;
   };
   inline std::function<bool(Card&)> is_wheel_card = [](Card & c) {
@@ -244,10 +244,10 @@ namespace RANGE {
     return rank >= 1 and rank <= 5;
   };
 
-  inline std::function<bool(Card*,int,int,int)> pairwise_suited = [](Card *cs, int n, int i, int j) {
+  inline std::function<bool(Card*,int,int,int)> pairwise_suited = [](Card *cs, int /*n*/, int i, int j) {
     return cs[i].get_suit() == cs[j].get_suit();
   };
-  inline std::function<bool(Card*,int,int,int)> pairwise_paired = [](Card *cs, int n, int i, int j) {
+  inline std::function<bool(Card*,int,int,int)> pairwise_paired = [](Card *cs, int /*n*/, int i, int j) {
     return cs[i].get_rank() == cs[j].get_rank();
   };
   inline std::function<bool(Card*,int)> double_suited = [](Card *cs, int n) {
@@ -262,7 +262,7 @@ namespace RANGE {
     }
     return min_count == 2 and max_count == 2;
   };
-  inline std::function<bool(Card*,int)> double_paired = [](Card *cs, int n) {
+  inline std::function<bool(Card*,int)> double_paired = [](Card *cs, [[maybe_unused]] int n) {
     assert(n == 4);
     EVALUATORS::CARD_TYPE rank_bits = cs[0].get_rank_bits();
     EVALUATORS::CARD_TYPE rank_bits_xor = rank_bits;
@@ -401,7 +401,7 @@ namespace RANGE {
       std::vector<CardSelector> selectors;
       std::string selector_str;
 
-      const std::function<bool(Card&,Params&)> true_constraint = [=](Card & c, Params & p) { return true; };
+      const std::function<bool(Card&,Params&)> true_constraint = [=](Card & /*c*/, Params & /*p*/) { return true; };
 
       // A list of all the visible cards
       std::map<Card,int> visible_cards_map;
@@ -475,18 +475,17 @@ namespace RANGE {
         int last_open_curly_bracket = -1;
 
         // Characters to tokens (determine the type of each character)
-        int ncard_values = 0;
         for(size_t i = 0; i < s.size(); i++) {
 #ifdef DEBUG
           std::cout << "Processing character " << s[i] << " i = " << i << " / " << s.size() << "\n";
 #endif
           switch(s[i]) {
             case 'A': case 'K': case 'Q': case 'J': case 'T':
-              type_of_character[i] = TYPE_BROADWAY; ncard_values++; break;
+              type_of_character[i] = TYPE_BROADWAY; break;
             case '2': case '3': case '4': case '5': case '6': case '7': case '8': case '9':
-              type_of_character[i] = TYPE_NUMERICAL; ncard_values++; break;
+              type_of_character[i] = TYPE_NUMERICAL; break;
             case '*':
-              type_of_character[i] = TYPE_WILD_CARD; ncard_values++; break;
+              type_of_character[i] = TYPE_WILD_CARD; break;
             case '+':
               type_of_character[i] = TYPE_PLUS; break;
             case '-':
@@ -498,11 +497,11 @@ namespace RANGE {
             case '!':
               type_of_character[i] = TYPE_NOT; break;
             case 'B':
-              type_of_character[i] = TYPE_BIG_CARD; ncard_values++; break;
+              type_of_character[i] = TYPE_BIG_CARD; break;
             case 'M':
-              type_of_character[i] = TYPE_MEDIUM_CARD; ncard_values++; break;
+              type_of_character[i] = TYPE_MEDIUM_CARD; break;
             case 'L':
-              type_of_character[i] = TYPE_LOW_CARD; ncard_values++; break;
+              type_of_character[i] = TYPE_LOW_CARD; break;
             case '[':
               type_of_character[i] = TYPE_SQUARE_BRACKET_OPEN; 
               if(last_open_square_bracket != -1) 
@@ -541,21 +540,22 @@ namespace RANGE {
         // Add missing wild-cards if only suits are specified
         std::vector<int> insert_positions;
         int i = -1;
-        while(++i < s.size()) {
+        while(++i < int(s.size())) {
           if(is_suit(type_of_character[i])) {
             if( i == 0 or not (is_card(type_of_character[i-1]) or type_of_character[i-1] == TYPE_WILD_CARD) ){
               insert_positions.push_back(i);
             }
           }
         }
-        ncard_values += insert_positions.size(); 
         while(insert_positions.size() != 0) {
           i = insert_positions.back();
           insert_positions.pop_back();
           s.insert(i,"*");
           type_of_character.insert(type_of_character.begin() + i, TYPE_WILD_CARD);
+#ifdef DEBUG
           if(insert_positions.size() == 0)
-            std::cout << "Warning: range string was corrected: " << s << "\n";
+            std::cout << "Range string was corrected: " << s << "\n";
+#endif
         }
       }
 
@@ -585,7 +585,7 @@ namespace RANGE {
           int index = find_next_occurance(str, i, cd.type+1, type_of_character);
           cd.specifier = str.substr(i, index-i+1);
           cd.type_of_specifier.resize(cd.specifier.size());
-          for(int j = 0; j < cd.specifier.size(); j++)
+          for(int j = 0; j < int(cd.specifier.size()); j++)
             cd.type_of_specifier[j] = type_of_character[i+j];
 #ifdef DEBUG
           std::cout << "Found bracket in parse_character at i = " << index << " length = " << cd.specifier.size() << "\n";
@@ -609,7 +609,7 @@ namespace RANGE {
           cd.type_of_specifier = std::vector<int>(n_specifier);
           cd.specifier.resize(n_specifier, ' ');
           // Extract the specifier(s)
-          for(size_t j = 0; j < n_specifier; j++) {
+          for(size_t j = 0; j < size_t(n_specifier); j++) {
             auto cur_char = str[i + j + 1];
 #ifdef DEBUG
             std::cout << "Specifier j = " << j << " s = " << cur_char << "\n";
@@ -685,7 +685,7 @@ namespace RANGE {
 #ifdef DEBUG
           std::cout << "Adding suit constraint " << cd.suit << "\n";
 #endif
-          std::function<bool(Card&,Params&)> suited_constraint = [=](Card & c, Params & p) { return specific_suit(c, cd.suit); };
+          std::function<bool(Card&,Params&)> suited_constraint = [=](Card & c, Params & /*p*/) { return specific_suit(c, cd.suit); };
           local_constraints.push_back( constraint_AND(local_constraints.back(), suited_constraint) );
           labels.push_back(labels.back() + "Suit["+ std::to_string(cd.suit)+"]");
         }
@@ -699,7 +699,7 @@ namespace RANGE {
             std::cout << "Adding + constraint " << cd.rank << "\n";
 #endif
             assert(cd.rank != -1);
-            std::function<bool(Card&,Params&)> plus_constraint = [=](Card & c, Params & p) { return larger_than_or_equal_rank(c, cd.rank, ace_high); };
+            std::function<bool(Card&,Params&)> plus_constraint = [=](Card & c, Params & /*p*/) { return larger_than_or_equal_rank(c, cd.rank, ace_high); };
             local_constraints.push_back( constraint_AND(local_constraints.back(), plus_constraint) );
             labels.push_back(labels.back() + " Plus["+std::to_string(cd.rank+1)+"]");
           } else if(cd.is_plus_minus_range == -1) {
@@ -707,14 +707,14 @@ namespace RANGE {
             std::cout << "Adding - constraint " << cd.rank << "\n";
 #endif
             assert(cd.rank != -1);
-            std::function<bool(Card&,Params&)> minus_constraint = [=](Card & c, Params & p) { return less_than_or_equal_rank(c, cd.rank, ace_low); };
+            std::function<bool(Card&,Params&)> minus_constraint = [=](Card & c, Params & /*p*/) { return less_than_or_equal_rank(c, cd.rank, ace_low); };
             local_constraints.push_back( constraint_AND(local_constraints.back(), minus_constraint) );
             labels.push_back(labels.back() + " Minus["+std::to_string(cd.rank+1)+"]");
           } else {
 #ifdef DEBUG
             std::cout << "Adding rank constraint " << cd.rank << "\n";
 #endif
-            std::function<bool(Card&,Params&)> rank_constraint = [=](Card & c, Params & p) {
+            std::function<bool(Card&,Params&)> rank_constraint = [=](Card & c, Params & /*p*/) {
               return specific_rank(c, cd.rank); 
             };
             local_constraints.push_back( constraint_AND(local_constraints.back(), rank_constraint) );
@@ -730,18 +730,18 @@ namespace RANGE {
             local_constraints.push_back( constraint_AND(local_constraints.back(), true_constraint) );
             labels.push_back(labels.back() + " Wild");
           } else if(cd.type == TYPE_LOW_CARD) {
-            std::function<bool(Card&,Params&)> low_constraint = [=](Card & c, Params & p) { return less_than_or_equal_rank(c, 8-1, ace_low); };
+            std::function<bool(Card&,Params&)> low_constraint = [=](Card & c, Params & /*p*/) { return less_than_or_equal_rank(c, 8-1, ace_low); };
             local_constraints.push_back( constraint_AND(local_constraints.back(), low_constraint) );
             labels.push_back(labels.back() + " Low");
           } else if(cd.type == TYPE_MEDIUM_CARD) {
             // Medium = 7, 8, 9, T (the ace is never medium; before, it counted as both low and high and matched)
-            std::function<bool(Card&,Params&)> medium_constraint = [=](Card & c, Params & p) {
+            std::function<bool(Card&,Params&)> medium_constraint = [=](Card & c, Params & /*p*/) {
               const int rank = c.get_rank();
               return rank >= 7-1 and rank <= 10-1; };
             local_constraints.push_back( constraint_AND(local_constraints.back(), medium_constraint) );
             labels.push_back(labels.back() + " Medium");
           } else if(cd.type == TYPE_BIG_CARD) {
-            std::function<bool(Card&,Params&)> big_constraint = [=](Card & c, Params & p) { 
+            std::function<bool(Card&,Params&)> big_constraint = [=](Card & c, Params & /*p*/) { 
               return larger_than_or_equal_rank(c, 11-1, ace_high); };
             local_constraints.push_back( constraint_AND(local_constraints.back(), big_constraint) );
             labels.push_back(labels.back() + " Big");
@@ -835,7 +835,7 @@ namespace RANGE {
 
             // Loop and parse everything *except* the brackets
             if(is_curly_bracket(cd.type)) {
-              for(int j = 1; j < cd.specifier.size()-1; j++) {
+              for(int j = 1; j < int(cd.specifier.size())-1; j++) {
                 CharacterData cd1;
                 character_to_CharacterData(cd.specifier, j, cd.type_of_specifier, cd1);
 
@@ -870,7 +870,7 @@ namespace RANGE {
               }
 
               // Add global no-pair constraint
-              std::function<bool(Card*,int,Params&)> no_pairs_in_bracket = [=](Card * cs, int n, Params & p){
+              std::function<bool(Card*,int,Params&)> no_pairs_in_bracket = [=](Card * cs, int /*n*/, Params & p){
                 return no_pairs(&cs[index_of_first_card], ncards_in_bracket, p);
               };
 #ifdef DEBUG
@@ -887,7 +887,7 @@ namespace RANGE {
 
               // Fetch the character data
               std::vector<CharacterData> cd1(cd.specifier.size());
-              for(int j = 1; j < cd.specifier.size()-1; j++) 
+              for(int j = 1; j < int(cd.specifier.size())-1; j++) 
                 character_to_CharacterData(cd.specifier, j, cd.type_of_specifier, cd1[j]);
 
               // Find index of allowed span symbols ~,+ or -
@@ -899,30 +899,30 @@ namespace RANGE {
                 index_allowed[j] = cd.specifier.find(allowed[j]);
               std::array<int,n_allowed> count_left{};
               std::array<int,n_allowed> count_right{};
-              for(int j = 1; j < cd.specifier.size()-1; j++){
+              for(int j = 1; j < int(cd.specifier.size())-1; j++){
                 if(is_card(cd.type_of_specifier[j])){
                   for(int k = 0; k < n_allowed; k++) {
                     if(index_allowed[k] == std::string::npos) continue;
-                    if(j < index_allowed[k]) count_left[k]++;
-                    if(j > index_allowed[k]) count_right[k]++;
+                    if(size_t(j) < index_allowed[k]) count_left[k]++;
+                    if(size_t(j) > index_allowed[k]) count_right[k]++;
                   }
                 }
               }
 
               // Sanity check: only one of ~,+,- allowed
-              int n_present = 0;
+              [[maybe_unused]] int n_present = 0;
               for(int k = 0; k < n_allowed; k++) 
                 n_present += (index_allowed[k] != std::string::npos);
               assert(n_present == 1);
 
               // Fetch the left and right cards (only one is present here so only having one array is ok)
               std::vector<CharacterData> cleft, cright;
-              for(int j = 1; j < cd.specifier.size()-1; j++){
+              for(int j = 1; j < int(cd.specifier.size())-1; j++){
                 if(is_card(cd.type_of_specifier[j])){
                   for(int k = 0; k < n_allowed; k++) {
                     if(index_allowed[k] == std::string::npos) continue;
-                    if(j < index_allowed[k]) cleft.push_back(cd1[j]);
-                    if(j > index_allowed[k]) cright.push_back(cd1[j]);
+                    if(size_t(j) < index_allowed[k]) cleft.push_back(cd1[j]);
+                    if(size_t(j) > index_allowed[k]) cright.push_back(cd1[j]);
                   }
                 }
               }
@@ -956,7 +956,7 @@ namespace RANGE {
               // For + range we expand by making right be just A (or K)
               if(index_allowed[1] != std::string::npos) {
                 assert(cleft.size() > 0 and cright.size() == 0);
-                for(int j = 0; j < cleft.size(); j++) {
+                for(int j = 0; j < int(cleft.size()); j++) {
                   cright.push_back( cleft[j] );
                   cright.back().rank = _ace_high ? 13 : 12;
                 }
@@ -964,7 +964,7 @@ namespace RANGE {
               // For - range we switch left and right and make left be just A (or 2)
               if(index_allowed[2] != std::string::npos) {
                 assert(cleft.size() > 0 and cright.size() == 0);
-                for(int j = 0; j < cleft.size(); j++) {
+                for(int j = 0; j < int(cleft.size()); j++) {
                   cright.push_back( cleft[j] );
                   cleft[j].rank = _ace_low ? 0 : 1;
                 }
@@ -1020,7 +1020,7 @@ namespace RANGE {
                 int rank_min = cd_left.rank;
                 int rank_max = cd_right.rank;
                 bool ace_high = _ace_high, ace_low = _ace_low;
-                std::function<bool(Card&,Params&)> range_constraint = [=](Card & c, Params & p) { 
+                std::function<bool(Card&,Params&)> range_constraint = [=](Card & c, Params & /*p*/) { 
                   return rank_range(c, rank_min, rank_max, ace_low, ace_high); };
                 local_constraints.push_back( constraint_AND(local_constraints.back(), range_constraint) );
                 labels.push_back(labels.back() + "Range["+ std::to_string(cd_left.rank)+"-"+std::to_string(cd_right.rank)+"]");
@@ -1030,7 +1030,7 @@ namespace RANGE {
 #ifdef DEBUG
                   std::cout << "Adding suit constraint " << cd_left.suit << "\n";
 #endif
-                  std::function<bool(Card&,Params&)> suited_constraint = [=](Card & c, Params & p) { return specific_suit(c, cd_left.suit); };
+                  std::function<bool(Card&,Params&)> suited_constraint = [=](Card & c, Params & /*p*/) { return specific_suit(c, cd_left.suit); };
                   local_constraints.push_back( constraint_AND(local_constraints.back(), suited_constraint) );
                   labels.push_back(labels.back() + "Suit["+ std::to_string(cd_left.suit)+"]");
                 }
@@ -1050,7 +1050,7 @@ namespace RANGE {
 
               // Finally add a global constraint for the span
               bool minus_range = index_allowed[2] != std::string::npos;
-              std::function<bool(Card*,int,Params&)> span_constraint = [=](Card * cs, int n, Params & p){
+              std::function<bool(Card*,int,Params&)> span_constraint = [=](Card * cs, int /*n*/, Params & /*p*/){
                 Card *cs1 = &cs[index_of_first_card]; 
 
                 if(minus_range) {
@@ -1126,7 +1126,7 @@ namespace RANGE {
         // Add global constraint for unspecified suits
         //===========================================
         if(nnonzero > 0) {
-          std::function<bool(Card*,int,Params&)> unspecified_suit_constraint = [=](Card * cs, int n, Params & p){
+          std::function<bool(Card*,int,Params&)> unspecified_suit_constraint = [=](Card * cs, int /*n*/, Params & /*p*/){
             for(int i1 = 0; i1 < 4; i1++) {
               if(suit_counts[i1] == 0) break;
               for(int j1 = i1; j1 < 4; j1++) {
@@ -1181,8 +1181,9 @@ namespace RANGE {
 
         int i = 0;
         // We use ~ as the span character
-        while( (i = s.find("~", i)) != std::string::npos) {
-          if(i == 0 or i == s.size()-1) throw std::runtime_error("Span character cannot be at the start or end");
+        for(size_t found = s.find("~"); found != std::string::npos; found = s.find("~", size_t(i))) {
+          i = int(found);
+          if(i == 0 or i == int(s.size())-1) throw std::runtime_error("Span character cannot be at the start or end");
           int nleft = 0, j = 0;
           while(i-1-j >= 0) {
             bool card = valid_card( s[i-1-j] );
@@ -1192,7 +1193,7 @@ namespace RANGE {
           }
           int nright = 0;
           j = 0;
-          while(i+1+j < s.size()) {
+          while(i+1+j < int(s.size())) {
             bool card = valid_card( s[i+1+j] );
             bool specifier = valid_specifier( s[i+1+j] );
             nright += (card == true), j++;
@@ -1266,7 +1267,7 @@ namespace RANGE {
         //===========================================
         remove_white_space(visible_range);
         visible_cards_map.clear();
-        for(int i = 0; i < visible_range.size()/2; i++) {
+        for(int i = 0; i < int(visible_range.size()/2); i++) {
           Card c(visible_range.substr(2*i,2));
           auto it = visible_cards_map.find(c);
           if(it != visible_cards_map.end())

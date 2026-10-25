@@ -161,7 +161,7 @@ namespace EVALUATORS {
           return {HandEvaluationToStringBadugi(h.hand_rank_low), ""};
         }
 
-        HandRanking compute_hand_ranking(const Card * cs, int n, const Card * community_cards = nullptr, const int ncommunity_cards = 0) const override {
+        HandRanking compute_hand_ranking(const Card * cs, int n, const Card * /*community_cards*/ = nullptr, const int /*ncommunity_cards*/ = 0) const override {
           HandRanking h;
           h.id = 0;
           h.hand_rank_low = ComputeRankingBadugi(cs, n, false);
@@ -172,8 +172,8 @@ namespace EVALUATORS {
         std::pair<std::vector<std::string>,std::vector<std::string>> get_ranking_labels() override { return {HandRankingBadugiLabels,{}}; };
         std::pair<int,int> get_lowest_scoring_class() const override { return {BADUGI, 0}; }
 
-        bool has_low(const HandRanking & h) const override { return true; };
-        bool has_high(const HandRanking & h) const override { return false; };
+        bool has_low(const HandRanking & /*h*/) const override { return true; };
+        bool has_high(const HandRanking & /*h*/) const override { return false; };
         bool low_game() const override { return true; }
         bool high_game() const override { return false; }
     };

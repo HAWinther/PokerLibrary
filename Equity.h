@@ -298,14 +298,15 @@ namespace EQUITY {
           for(int p = 0; p < nplayers; p++) {
             int k = 0;
             for(uint64_t m = tuples[i][p]; m; m &= m - 1) cards[p][k++] = card_table[std::countr_zero(m)];
-            for(int b = 0; b < nboard_known; b++) cards[p][NCARDS + b] = board_known[b];
+            if constexpr(NCOMMUNITY > 0) for(int b = 0; b < nboard_known; b++) cards[p][NCARDS + b] = board_known[b];
             used |= tuples[i][p];
           }
           int nrest = 0;
           for(uint64_t m = ~used & ((uint64_t(1) << Card::NCARDS) - 1); m; m &= m - 1) rest[nrest++] = card_table[std::countr_zero(m)];
           EVALUATORS::ForEachCardSubset(rest.data(), nrest, nboard_missing, [&](const Card * extra) {
-            for(int p = 0; p < nplayers; p++)
-              for(int b = 0; b < nboard_missing; b++) cards[p][NCARDS + nboard_known + b] = extra[b];
+            if constexpr(NCOMMUNITY > 0)
+              for(int p = 0; p < nplayers; p++)
+                for(int b = 0; b < nboard_missing; b++) cards[p][NCARDS + nboard_known + b] = extra[b];
             detail::Showdown<EVALUATOR, NCARDS, NCOMMUNITY>(eval, nplayers, cards, acc[t]);
           });
         }
@@ -373,11 +374,13 @@ namespace EQUITY {
             for(uint64_t m = hand[p]; m; m &= m - 1) cards[p][k++] = card_table[std::countr_zero(m)];
             while(k < NCARDS) cards[p][k++] = deal();
           }
-          for(int b = 0; b < nboard_known; b++)
-            for(int p = 0; p < nplayers; p++) cards[p][NCARDS + b] = board_known[b];
-          for(int b = nboard_known; b < NCOMMUNITY; b++) {
-            const Card c = deal();
-            for(int p = 0; p < nplayers; p++) cards[p][NCARDS + b] = c;
+          if constexpr(NCOMMUNITY > 0) {
+            for(int b = 0; b < nboard_known; b++)
+              for(int p = 0; p < nplayers; p++) cards[p][NCARDS + b] = board_known[b];
+            for(int b = nboard_known; b < NCOMMUNITY; b++) {
+              const Card c = deal();
+              for(int p = 0; p < nplayers; p++) cards[p][NCARDS + b] = c;
+            }
           }
 
           // 3) Draws

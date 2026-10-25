@@ -192,12 +192,12 @@ namespace GAMEPLAY {
         int n_drawing_rounds = 0,
         std::shared_ptr<STRATEGY::DrawingStrategy> ds = STRATEGY::EmptyDrawingStrategy,
         bool verbose = false){
+      // Without a real drawing strategy there is no point in drawing (checked *before* simulating;
+      // it used to be checked afterwards, so the draws had already been made)
+      if(not ds->has_strategy()) n_drawing_rounds = 0;
+
       std::vector<EVALUATORS::HandRanking> rankings;
       OnePlayerGame<EVALUATOR,NCARDS,NCOMMUNITY_CARDS>(rankings, hand, board, ntries, n_drawing_rounds, ds, verbose);
-
-      // Check if drawing strategy is implemented or just the empty one
-      // In that case no point of doing draws
-      if(not ds->has_strategy()) n_drawing_rounds = 0;
 
       EVALUATOR e;
       const bool low_game = e.low_game(), high_game = e.high_game();
@@ -209,7 +209,7 @@ namespace GAMEPLAY {
       std::vector<int> scores_high_extra( Card::NRANKS * scores_high.size(), 0);
 
       // Process the rankings
-      for(int i = 0; i < rankings.size(); i++) {
+      for(int i = 0; i < int(rankings.size()); i++) {
         if(low_game and e.has_low(rankings[i])) {
           int scoring_class_low = BitOPS::get_highest_set_bit_index(rankings[i].hand_rank_low) - lowest_scoring_class.first;
           scores_low[scoring_class_low]++;
@@ -229,7 +229,7 @@ namespace GAMEPLAY {
         std::cout << "\n===========================================\n";
         std::cout << "Low-component frequencies for " << e.get_name() << ":\n";
         std::cout << "===========================================\n";
-        for(int i = 0; i < scores_low.size(); i++) {
+        for(int i = 0; i < int(scores_low.size()); i++) {
           if(scores_low[i] == 0) continue;
           std::cout << "Ranking " << std::setw(15) << labels.first[i] << " ";
           std::cout << std::setw(10) << std::round(10000. * scores_low[i] / double(rankings.size())) / 100. << " %\n";
@@ -251,7 +251,7 @@ namespace GAMEPLAY {
         std::cout << "\n===========================================\n";
         std::cout << "High-component frequencies for " << e.get_name() << ":\n";
         std::cout << "===========================================\n";
-        for(int i = 0; i < scores_high.size(); i++) {
+        for(int i = 0; i < int(scores_high.size()); i++) {
           if(scores_high[i] == 0) continue;
           std::cout << "Ranking " << std::setw(15) << labels.second[i] << " ";
           std::cout << std::setw(10) << std::round(10000. * scores_high[i] / double(rankings.size())) / 100. << " %\n";

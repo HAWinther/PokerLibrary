@@ -11,6 +11,7 @@ target_link_libraries(pokerlib INTERFACE Threads::Threads)
 
 option(POKER_BUILD_TESTS "Build the test runner" ${PROJECT_IS_TOP_LEVEL})
 option(POKER_SANITIZE "Build the tests with AddressSanitizer + UndefinedBehaviorSanitizer" OFF)
+option(POKER_WERROR "Treat compiler warnings in the tests as errors" OFF)
 
 if(POKER_BUILD_TESTS)
   enable_testing()
@@ -18,6 +19,9 @@ if(POKER_BUILD_TESTS)
   target_link_libraries(run_tests PRIVATE pokerlib)
   if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(run_tests PRIVATE -Wall -Wextra)
+    if(POKER_WERROR)
+      target_compile_options(run_tests PRIVATE -Werror)
+    endif()
   endif()
   if(POKER_SANITIZE)
     # -O1 keeps the sanitizer run at about a minute (at -O0 it takes ~10 minutes); asserts stay on in Debug

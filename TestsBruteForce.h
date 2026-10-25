@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <map>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -40,6 +41,7 @@
 #include "EvaluatorBadugi.h"
 #include "EvaluatorHighLow.h"
 #include "Useful.h"
+#include "Utils.h"
 #include "Equity.h"
 #include "Showdown.h"
 
@@ -615,6 +617,33 @@ namespace TESTS {
       std::cout << "BruteForce: range tests passed\n";
     }
 
+    //=================================================================
+    // 5) Starting hands up to suit isomorphism (Utils.h)
+    //=================================================================
+    inline void TestStartingHands() {
+      std::cout << "BruteForce: starting hands up to suit isomorphism\n";
+      const std::array<size_t,5> expected{0, 13, 169, 1755, 16432}, expected_ranks{0, 13, 91, 455, 1820};
+      for(int n = 1; n <= 4; n++) {
+        std::vector<std::string> hands, ranks;
+        UTILS::generate_all_hands(hands, n, true, false);
+        UTILS::generate_all_hands(ranks, n, true, true);
+        if(hands.size() != expected[n] or ranks.size() != expected_ranks[n])
+          Fail("Starting hands " + std::to_string(n) + " cards", "got " + std::to_string(hands.size()) + " / " + std::to_string(ranks.size()));
+      }
+      // Every 2-card hand maps to one of the 169 classes, with 6 pairs, 4 suited or 12 offsuit hands per class
+      std::map<std::string,int> count;
+      for(int a = 0; a < 52; a++) for(int b = a + 1; b < 52; b++) {
+        std::array<Card,2> h{Card(a), Card(b)};
+        count[UTILS::CanonicalHandString(h.data(), 2)]++;
+      }
+      if(count.size() != 169) Fail("Starting hands", "2-card classes");
+      for(auto & [hand, c] : count) {
+        const bool pair = hand[0] == hand[2], suited = hand[1] == hand[3];
+        if(c != (pair ? 6 : suited ? 4 : 12)) Fail("Starting hands", hand + " has " + std::to_string(c) + " combos");
+      }
+      std::cout << "BruteForce: starting hand tests passed\n";
+    }
+
     inline void RunBruteForceTests(int ntries = 50000) {
       std::cout << "\n===============================================================\n";
       std::cout << "Running brute-force regression tests\n";
@@ -624,6 +653,7 @@ namespace TESTS {
       TestRandomBestOfSubsets(ntries);
       TestEquityAgainstExact();
       TestRangeCombos();
+      TestStartingHands();
     }
   }
 }

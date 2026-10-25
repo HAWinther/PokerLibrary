@@ -20,9 +20,24 @@
 #include "Equity.h"
 #include "Showdown.h"
 #include "Utils.h"
+#include "CardCombos.h"
 
 int second_translation_unit_check() {
   auto cards = CARDS::CreateCards("As Ks Qs Js Ts");
   auto rank = EVALUATORS::HighPoker::ComputeRankingHigh(cards.data(), 5);
   return rank == EVALUATORS::HighPoker::FastRankingHigh5(cards.data()) ? 1 : 0;
+}
+
+// Instantiates the templates (never called) so that every build checks they compile without warnings
+void instantiate_templates() {
+  using namespace EVALUATORS;
+  GAMEPLAY::ComputeEquity<HighPoker::EvaluatorHighPoker, 2, 5>({"AsAh", "KsKh"});
+  GAMEPLAY::ComputeEquityRanges<Omaha::EvaluatorOmahaHighLow, 4, 5>({"AA**", "KK**"});
+  GAMEPLAY::ProbabillityOfGettingRank<HighPoker::EvaluatorHighPoker, 2, 5>("AsAh");
+  GAMEPLAY::ProbabillityOfGettingRank<Badugi::EvaluatorBadugi, 4, 0>("As2h", "", 1000, 3,
+      std::make_shared<STRATEGY::DrawingStrategyBadugiFiducial>());
+  UTILS::find_best_hands_random<HighPoker::EvaluatorHighPoker, 2, 2, 5>();
+  UTILS::find_best_hands_evolution<HighPoker::EvaluatorHighPoker, 2, 2, 5>();
+  EQUITY::CalculateRangeEquity<DueceToSevenLowball::Evaluator27Lowball, 5, 0>({"*", "*"});
+  EQUITY::CalculateEquity<A5Lowball::EvaluatorA5Lowball, 7, 0>(std::vector<std::string>{"As2h3d", ""});
 }

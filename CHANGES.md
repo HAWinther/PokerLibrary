@@ -129,3 +129,21 @@ built from them at first use, in a few milliseconds):
   write the old meanings (e.g. the old `KK+` is `K+K`).
 - `M` (medium card) no longer includes the ace.
 - RANGES.md documents the whole syntax, with combo counts that are checked by the tests.
+
+# Cleanup
+
+- **Starting hands (`Utils.h`)**: one generic generator (`generate_all_hands`, `CanonicalHandString`) replaces the
+  hand-written 1-4 card versions. The old 4-card version produced only 14716 of the 16432 distinct Omaha
+  starting hands.
+- **`find_best_hands_evolution`** looked dealt hands up by their literal string ("7d2c") in a table of canonical
+  strings ("7s2h"), so 94% of hold'em hands were never recognized and those players folded. It now uses the
+  canonical form.
+- **`find_best_hands_random`** runs on the equity engine (all cores) and returns the results.
+- **`DrawingStrategy`**: the default strategy now stands pat (before, `Game` threw away the whole hand);
+  `MAX_RANK_TO_KEEP_ARRAY` no longer overflows after 3 drawing rounds; `ProbabillityOfGettingRank` checks for a
+  real strategy before simulating instead of after.
+- No compiler warnings with GCC and Clang (`-Wall -Wextra`, optimized and debug). CI treats warnings as errors
+  on Linux (`-DPOKER_WERROR=ON`). The tests also compile every template function.
+- `Card::rank_labels` / `suit_labels` are `std::string_view` (`constexpr std::string` does not compile on older toolchains).
+- The range parser no longer prints "Warning: range string was corrected" (only with `-DDEBUG`).
+- `CardCombos.h`: card-combination helpers moved out of `Utils.h` (breaks an include cycle).

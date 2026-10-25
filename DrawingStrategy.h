@@ -28,8 +28,19 @@ namespace STRATEGY {
       // For a strategy we might have a maximum rank we allow per round. Set this here
       void set_max_ranks_to_keep(std::vector<int> max_ranks_to_keep) { MAX_RANK_TO_KEEP_ARRAY = max_ranks_to_keep; }
 
-      // The method that applies the drawing strategy
-      virtual void apply_drawing_strategy(int ndrawing_round, Card * cards, int ncards, int & ncards_to_keep) {};
+      // The method that applies the drawing strategy: it moves the cards to keep to the front of `cards`
+      // and sets ncards_to_keep. The default strategy stands pat (keeps every card); before, it left
+      // ncards_to_keep unchanged, so in Game every card was thrown away.
+      virtual void apply_drawing_strategy(int /*ndrawing_round*/, Card * /*cards*/, int ncards, int & ncards_to_keep) {
+        ncards_to_keep = ncards;
+      }
+
+      // The maximum rank to keep in a drawing round (rounds past the end of the list use its last entry)
+      int max_rank_to_keep(int ndrawing_round) const {
+        if(MAX_RANK_TO_KEEP_ARRAY.empty()) return Card::NRANKS;
+        const int i = std::clamp(ndrawing_round, 0, int(MAX_RANK_TO_KEEP_ARRAY.size()) - 1);
+        return MAX_RANK_TO_KEEP_ARRAY[i];
+      }
 
       virtual ~DrawingStrategy() {}
   };
@@ -48,7 +59,7 @@ namespace STRATEGY {
       // The discards are moved to the end of the cards array
       void apply_drawing_strategy(int ndrawing_round, Card * cards, int ncards, int & ncards_to_keep) override{
         assert(ncards >= NSUITS);
-        const int MAX_RANK_TO_KEEP = (DrawingStrategy::MAX_RANK_TO_KEEP_ARRAY[ndrawing_round]-1);
+        const int MAX_RANK_TO_KEEP = max_rank_to_keep(ndrawing_round) - 1;
         [[maybe_unused]] const bool special_rules = false;
 
         // Sort the cards: first by rank and pairs by suit-count
@@ -103,7 +114,7 @@ namespace STRATEGY {
 
       // Assumes cards have been sorted and ncards_to_keep has been set
       // Removes cards with rank > max_rank
-      void exclude_high_cards_badugi(int max_rank, Card * cards, int ncards, int & ncards_to_keep){
+      void exclude_high_cards_badugi(int max_rank, Card * cards, int /*ncards*/, int & ncards_to_keep){
         // We don't break a Badugi
         if(ncards_to_keep == NSUITS) return; 
 

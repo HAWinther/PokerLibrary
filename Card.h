@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "BitOPS.h"
@@ -37,8 +38,8 @@ namespace CARDS {
       static const CARD_TYPE rank_mask = (1 << (NRANKS+1)) - 1;
       static const CARD_TYPE suit_mask = (1 << (NRANKS+1)) * (1 + 2 + 4 + 8);
       // Labels for printing cards
-      static constexpr std::string rank_labels = "A23456789TJQKA";
-      static constexpr std::string suit_labels = "shcd";
+      static constexpr std::string_view rank_labels = "A23456789TJQKA";
+      static constexpr std::string_view suit_labels = "shcd";
       enum Suits {SPADES = 0, HEARTS, CLUBS, DIAMONDS};
       // Make sure we have enough bits in our card-type to represent the suits and the mask
       static_assert(sizeof(CARD_TYPE)*8 >= NRANKS + NSUITS);

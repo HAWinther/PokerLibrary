@@ -17,25 +17,29 @@ jobs:
             cxx: g++
             build_type: Release
             sanitize: OFF
+            werror: ON
           - name: Linux Clang (Release)
             os: ubuntu-24.04
             cxx: clang++
             build_type: Release
             sanitize: OFF
+            werror: ON
           - name: Linux GCC (Debug + sanitizers)
             os: ubuntu-24.04
             cxx: g++
             build_type: Debug
             sanitize: ON
+            werror: OFF
           - name: macOS Apple Clang (Release)
             os: macos-latest
             cxx: clang++
             build_type: Release
             sanitize: OFF
+            werror: OFF
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DPOKER_SANITIZE=${{ matrix.sanitize }}
+        run: cmake -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DPOKER_SANITIZE=${{ matrix.sanitize }} -DPOKER_WERROR=${{ matrix.werror }}
       - name: Build
         run: cmake --build build -j 4
       - name: Test

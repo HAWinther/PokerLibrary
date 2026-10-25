@@ -57,6 +57,20 @@ Without CMake: `g++ -std=c++20 -O2 -I. tests/run_tests.cpp tests/second_translat
 Use `-DPOKER_SANITIZE=ON` (with `-DCMAKE_BUILD_TYPE=Debug`) to run the tests under AddressSanitizer and
 UndefinedBehaviorSanitizer. GitHub Actions runs GCC, Clang, the sanitizer build and macOS on every push.
 
+## Files
+
+| File | Contents |
+|---|---|
+| `Card.h`, `BitOPS.h`, `Deck.h` | cards (rank and suit bits), bit helpers, a deck |
+| `Evaluator.h` | the evaluator interface, `HandRanking`, subset helpers, the rank-count hash |
+| `EvaluatorHigh.h` | high poker (`ComputeRankingHigh` reference, `FastRankingHigh` tables) |
+| `EvaluatorOmaha.h`, `EvaluatorA5Lowball.h`, `Evaluator27Lowball.h`, `EvaluatorBadugi.h`, `EvaluatorHighLow.h` | the other games |
+| `Range.h`, `RANGES.md` | ranges and their syntax |
+| `Equity.h`, `Showdown.h` | the equity engine and pot splitting |
+| `Game.h`, `Player.h`, `DrawingStrategy.h` | a simple game simulator and drawing strategies for draw games |
+| `Useful.h`, `Utils.h`, `CardCombos.h` | the original equity / probability functions and starting-hand searches |
+| `Tests.h`, `TestsBruteForce.h`, `tests/` | the tests |
+
 ## Tests
 
 `TestsBruteForce.h` checks the library against independent brute-force references:
@@ -65,6 +79,7 @@ UndefinedBehaviorSanitizer. GitHub Actions runs GCC, Clang, the sanitizer build 
 - random 6/7-card hands, Omaha hands (2 from the hand + 3 from the board) and the hi/lo evaluators against
   the best legal 5-card hand,
 - Monte Carlo equity against exact enumeration,
-- the range generator against the original brute-force generator.
+- the range generator against the original brute-force generator, and the range shorthand,
+- the starting-hand classes (169 hold'em, 16432 Omaha hands).
 
 See `CHANGES.md` for the history of fixes.

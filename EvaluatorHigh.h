@@ -591,8 +591,8 @@ namespace EVALUATORS {
         std::pair<std::vector<std::string>,std::vector<std::string>> get_ranking_labels() override { return {{},HandRankingHighLabels}; };
         std::pair<int,int> get_lowest_scoring_class() const override { return {0, HIGH_CARD}; }
 
-        bool has_low(const HandRanking & h) const override { return false; };
-        bool has_high(const HandRanking & h) const override { return true; };
+        bool has_low(const HandRanking & /*h*/) const override { return false; };
+        bool has_high(const HandRanking & /*h*/) const override { return true; };
         bool low_game() const override { return false; }
         bool high_game() const override { return true; }
     };

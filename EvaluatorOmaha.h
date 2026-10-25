@@ -198,8 +198,8 @@ namespace EVALUATORS {
         }
         std::pair<int,int> get_lowest_scoring_class() const override { return {0, EVALUATORS::HighPoker::HIGH_CARD}; }
 
-        bool has_low(const HandRanking & h) const override { return false; }
-        bool has_high(const HandRanking & h) const override { return true; };
+        bool has_low(const HandRanking & /*h*/) const override { return false; }
+        bool has_high(const HandRanking & /*h*/) const override { return true; };
         bool low_game() const override { return false; }
         bool high_game() const override { return true; }
     };
@@ -232,8 +232,8 @@ namespace EVALUATORS {
         }
         std::pair<int,int> get_lowest_scoring_class() const override { return {EVALUATORS::A5Lowball::LOW_CARD, 0}; }
 
-        bool has_low(const HandRanking & h) const override { return true; }
-        bool has_high(const HandRanking & h) const override { return false; };
+        bool has_low(const HandRanking & /*h*/) const override { return true; }
+        bool has_high(const HandRanking & /*h*/) const override { return false; };
         bool low_game() const override { return true; }
         bool high_game() const override { return false; }
     };
@@ -265,7 +265,7 @@ namespace EVALUATORS {
         }
 
         bool has_low(const HandRanking & h) const override { return h.hand_rank_low != RANKING_TYPE(-1); };
-        bool has_high(const HandRanking & h) const override { return true; };
+        bool has_high(const HandRanking & /*h*/) const override { return true; };
         bool low_game() const override { return true; }
         bool high_game() const override { return true; }
     };

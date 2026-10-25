@@ -116,8 +116,8 @@ namespace EVALUATORS {
             return {EVALUATORS::HighPoker::HIGH_CARD, EVALUATORS::HighPoker::HIGH_CARD}; 
           }
 
-          bool has_low(const HandRanking & h) const override { return true; };
-          bool has_high(const HandRanking & h) const override { return true; };
+          bool has_low(const HandRanking & /*h*/) const override { return true; };
+          bool has_high(const HandRanking & /*h*/) const override { return true; };
           bool low_game() const override { return true; }
           bool high_game() const override { return true; }
       };

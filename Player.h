@@ -100,7 +100,7 @@ namespace PLAYERS {
           std::cout << "PLAYER::draw_cards\n";
           print_hand();
 #endif
-          int ncards_to_keep = 0;
+          int ncards_to_keep = NCARDS;
           strategy->apply_drawing_strategy(ndrawing_round, &cards[0], NCARDS, ncards_to_keep);
 #ifdef DEBUG_PLAYER
           std::cout << "PLAYER::draw_cards we want to keep " << ncards_to_keep << "\n";

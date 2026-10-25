@@ -50,7 +50,7 @@ namespace EVALUATORS {
           return {EVALUATORS::HighPoker::HandEvaluationToStringHighPoker(h.hand_rank_low), ""};
         }
 
-        HandRanking compute_hand_ranking(const Card * cs, int n, const Card * community_cards = nullptr, const int ncommunity_cards = 0) const override {
+        HandRanking compute_hand_ranking(const Card * cs, int n, const Card * /*community_cards*/ = nullptr, const int /*ncommunity_cards*/ = 0) const override {
           HandRanking h;
           h.id = 0; 
           h.hand_rank_low = ComputeRanking27Lowball(cs, n);
@@ -65,8 +65,8 @@ namespace EVALUATORS {
           return {EVALUATORS::HighPoker::HIGH_CARD, 0}; 
         }
 
-        bool has_low(const HandRanking & h) const override { return true; };
-        bool has_high(const HandRanking & h) const override { return false; };
+        bool has_low(const HandRanking & /*h*/) const override { return true; };
+        bool has_high(const HandRanking & /*h*/) const override { return false; };
         bool low_game() const override { return true; }
         bool high_game() const override { return false; }
     };
