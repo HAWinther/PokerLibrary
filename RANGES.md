@@ -7,6 +7,7 @@ QQ+,AKs,AKo | As Kd
 ```
 
 A hand (combo) is in the range if it matches at least one clause and contains none of the dead cards.
+Clauses can be standard shorthand (`AKs`), a top percentage (`top25%`) or the general syntax (`AxKx`).
 Ranges are expanded with `RANGE::GenericRange::generate_range(range, ncards)`, where `ncards` is the
 number of cards in a hand (2 for hold'em, 4 for Omaha, ...). If a clause describes fewer cards than
 `ncards`, the remaining cards can be anything: in Omaha, `AA` means "every hand containing two aces".
@@ -30,6 +31,25 @@ number of cards in a hand (2 for hold'em, 4 for Omaha, ...). If a clause describ
 
 The ace is high in the shorthand. With more than 2 cards per hand, `AKs` means "contains an ace and a king of
 the same suit" and `AKo` "contains an ace and a king of different suits".
+
+## Top X% of hands
+
+| Clause | Meaning |
+|---|---|
+| `top25%` | the best 25% of all starting hands (combos) |
+| `top10-25%` | the hands between the best 10% and the best 25% |
+
+These need a starting-hand ranking for the number of cards in the hand (see `StartingHands.h`):
+
+```cpp
+STARTINGHANDS::LoadAndRegister("rankings/holdem.csv");        // precomputed: equity vs a random hand
+RANGE::GenericRange r;
+r.generate_range("top25%|AsKd", 2);                           // combine with dead cards and other clauses
+```
+
+The hands are ranked by class (`AKs`, `AKo`, ...), and the class that crosses the boundary is included, so
+`top25%` in hold'em is 334 combos (25.2%). `Ranking::top(percent, Boundary::AtMost)` or `Boundary::Nearest`
+give the other conventions.
 
 ## General syntax
 

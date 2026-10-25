@@ -147,3 +147,13 @@ built from them at first use, in a few milliseconds):
 - `Card::rank_labels` / `suit_labels` are `std::string_view` (`constexpr std::string` does not compile on older toolchains).
 - The range parser no longer prints "Warning: range string was corrected" (only with `-DDEBUG`).
 - `CardCombos.h`: card-combination helpers moved out of `Utils.h` (breaks an include cycle).
+
+# Starting-hand rankings and top X% ranges
+
+- `StartingHands.h`: ranks every starting-hand class of any game by equity against random hands
+  (`ComputeRanking<Evaluator, start cards, hand cards, board cards>`), with save/load to CSV,
+  `top(percent)`, `top_combos`, `band_combos`, `top_names` and three boundary rules.
+- Range syntax: `top25%` and `top10-25%` use the registered ranking for the hand size
+  (`STARTINGHANDS::LoadAndRegister("rankings/holdem.csv")`).
+- `tools/rank_hands`: computes rankings for holdem, omaha, omaha8, omaha5, stud, razz, stud8 and badugi.
+- Tests: hold'em ranking against known values (AA 85.2%, top 5 = AA-TT, 32o last), boundaries, save/load, ranges.

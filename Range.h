@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <memory>
 #include <cassert>
 #include <array>
 #include <bit>
@@ -43,6 +44,66 @@ namespace RANGE {
 
     res.push_back (s.substr (pos_start));
     return res;
+  }
+
+  //=============================================
+  // Orderings of the starting hands, used by the "topX%" range clauses.
+  // A HandOrder lists the starting-hand classes from best to worst, each with all its combos as card masks.
+  // StartingHands.h computes them (e.g. by equity against a random hand) and registers them here;
+  // one ordering per number of cards in a hand.
+  //=============================================
+  struct HandOrder {
+    std::string name;                                  // e.g. "[HighPoker] equity vs 1 random hand"
+    int ncards = 0;
+    std::vector<std::vector<uint64_t>> classes;        // best first; the combos of each class
+    std::vector<uint64_t> cumulative;                  // number of combos in classes[0..i]
+
+    uint64_t total() const { return cumulative.empty() ? 0 : cumulative.back(); }
+
+    // The number of classes in the top `percent` % of combos: the smallest number of classes whose combos
+    // reach at least percent % of all combos (the class on the boundary is included)
+    size_t classes_for_percent(double percent) const {
+      if(percent <= 0) return 0;
+      const double target = percent / 100.0 * double(total());
+      size_t k = 0;
+      while(k < cumulative.size() and double(cumulative[k]) < target - 1e-9) k++;
+      return std::min(k + 1, cumulative.size());
+    }
+  };
+
+  inline std::map<int, std::shared_ptr<const HandOrder>> & HandOrderRegistry() {
+    static std::map<int, std::shared_ptr<const HandOrder>> registry;
+    return registry;
+  }
+
+  // Makes "topX%" in ranges with order->ncards cards use this ordering
+  inline void RegisterHandOrder(std::shared_ptr<const HandOrder> order) {
+    HandOrderRegistry()[order->ncards] = std::move(order);
+  }
+
+  // Parses "top25%" (-> 0, 25) or "top10-25%" (-> 10, 25). Returns false if the clause is not of this form.
+  inline bool ParseTopClause(const std::string & clause, double & from, double & to) {
+    std::string c;
+    for(char ch : clause) if(ch != ' ') c += ch;
+    if(c.size() < 5 or c.compare(0, 3, "top") != 0 or c.back() != '%') return false;
+    const std::string body = c.substr(3, c.size() - 4);
+    auto is_number = [](const std::string & x) {
+      if(x.empty()) return false;
+      int dots = 0;
+      for(char ch : x) { if(ch == '.') dots++; else if(ch < '0' or ch > '9') return false; }
+      return dots <= 1 and x != ".";
+    };
+    const auto dash = body.find('-');
+    if(dash == std::string::npos) {
+      if(not is_number(body)) return false;
+      from = 0; to = std::stod(body);
+    } else {
+      const std::string a = body.substr(0, dash), b = body.substr(dash + 1);
+      if(not is_number(a) or not is_number(b)) return false;
+      from = std::stod(a); to = std::stod(b);
+    }
+    if(from < 0 or to > 100 or from > to) throw std::runtime_error("Range clause [" + clause + "]: percentages must satisfy 0 <= from <= to <= 100");
+    return true;
   }
 
   //=============================================
@@ -400,6 +461,9 @@ namespace RANGE {
       // for each (comma separated) part of the range
       std::vector<CardSelector> selectors;
       std::string selector_str;
+
+      // "topX%" / "topA-B%" clauses (percent from, percent to)
+      std::vector<std::pair<double,double>> top_clauses;
 
       const std::function<bool(Card&,Params&)> true_constraint = [=](Card & /*c*/, Params & /*p*/) { return true; };
 
@@ -1280,7 +1344,10 @@ namespace RANGE {
         //===========================================
         // Expand the standard shorthand (KK+, AKs, A2s+, TT-77, ...) into the general syntax
         std::vector<std::string> hidden_range_vector;
+        top_clauses.clear();
         for(auto & clause : split(hidden_range, ",")) {
+          double from, to;
+          if(ParseTopClause(clause, from, to)) { top_clauses.push_back({from, to}); continue; }
           for(auto & expanded : ExpandShorthand(clause)) hidden_range_vector.push_back(expanded);
         }
         selectors.reserve(hidden_range_vector.size());
@@ -1339,6 +1406,23 @@ namespace RANGE {
         std::vector<uint64_t> found;
         for(auto & selector : selectors)
           search_selector(selector, N, found);
+
+        // "topX%" clauses: the combos of the classes in the band, from the registered ordering for N cards
+        if(not top_clauses.empty()) {
+          auto it = HandOrderRegistry().find(N);
+          if(it == HandOrderRegistry().end())
+            throw std::runtime_error("Range [" + selector_str + "]: no starting-hand ranking is registered for " + std::to_string(N)
+                + "-card hands (compute or load one with STARTINGHANDS and register it)");
+          const HandOrder & order = *it->second;
+          uint64_t visible = 0;
+          for(auto & [card, unused] : visible_cards_map) visible |= uint64_t(1) << (card.get_rank() + Card::NRANKS * card.get_suit());
+          for(auto [from, to] : top_clauses) {
+            const size_t first = order.classes_for_percent(from), last = order.classes_for_percent(to);
+            for(size_t k = first; k < last; k++)
+              for(uint64_t mask : order.classes[k])
+                if((mask & visible) == 0) found.push_back(mask);
+          }
+        }
         std::sort(found.begin(), found.end());
         found.erase(std::unique(found.begin(), found.end()), found.end());
 

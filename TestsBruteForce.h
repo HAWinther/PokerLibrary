@@ -42,6 +42,8 @@
 #include "EvaluatorHighLow.h"
 #include "Useful.h"
 #include "Utils.h"
+#include "StartingHands.h"
+#include <cstdio>
 #include "Equity.h"
 #include "Showdown.h"
 
@@ -644,6 +646,66 @@ namespace TESTS {
       std::cout << "BruteForce: starting hand tests passed\n";
     }
 
+    //=================================================================
+    // 6) Starting-hand ranking (StartingHands.h) and "topX%" ranges
+    //=================================================================
+    inline void TestStartingHandRanking() {
+      std::cout << "BruteForce: starting-hand ranking and topX% ranges\n";
+      STARTINGHANDS::RankingOptions o;
+      o.trials_per_hand = 50000;
+      o.progress = false;
+      auto r = STARTINGHANDS::ComputeRanking<EVALUATORS::HighPoker::EvaluatorHighPoker, 2, 2, 5>(o);
+
+      if(r.hands.size() != 169 or r.total_combos != 1326) Fail("Ranking", "expected 169 classes and 1326 combos");
+      const std::vector<std::string> best{"AA", "KK", "QQ", "JJ", "TT"};
+      for(size_t i = 0; i < best.size(); i++)
+        if(r.hands[i].name != best[i]) Fail("Ranking", "rank " + std::to_string(i+1) + " is " + r.hands[i].name + ", expected " + best[i]);
+      bool worst_ok = false;
+      for(size_t i = 166; i < 169; i++) worst_ok = worst_ok or r.hands[i].name == "32o";
+      if(not worst_ok) Fail("Ranking", "32o is not among the 3 worst hands");
+      CheckClose("Ranking AA vs random", r.hands[0].equity, 0.8520, 5 * r.hands[0].std_error + 5e-4);
+      CheckClose("Ranking cumulative", r.hands.back().cumulative, 100.0, 1e-9);
+      for(size_t i = 0; i < r.hands.size(); i++)
+        if(r.class_combos[i].size() != size_t(r.hands[i].combos) or r.hands[i].combos != (r.hands[i].name.size() == 2 ? 6 : r.hands[i].name[2] == 's' ? 4 : 12))
+          Fail("Ranking", "wrong number of combos for " + r.hands[i].name);
+
+      // Boundaries: AA = 0.45%, AA+KK = 0.90%
+      using STARTINGHANDS::Boundary;
+      if(r.count_for_percent(0.5, Boundary::AtLeast) != 2 or r.count_for_percent(0.5, Boundary::AtMost) != 1
+          or r.count_for_percent(0.5, Boundary::Nearest) != 1 or r.count_for_percent(0.8, Boundary::Nearest) != 2
+          or r.count_for_percent(0.9049773756, Boundary::AtMost) != 2 or r.top_combos(100).size() != 1326 or not r.top_combos(0).empty())
+        Fail("Ranking", "boundary rules");
+
+      // Save / load
+      const std::string path = "starting_hand_ranking_test.csv";
+      r.save(path);
+      auto l = STARTINGHANDS::Ranking::load(path);
+      std::remove(path.c_str());
+      if(l.hands.size() != r.hands.size() or l.top_combos(37) != r.top_combos(37) or l.hands[50].name != r.hands[50].name)
+        Fail("Ranking", "save/load round trip");
+
+      // Range syntax
+      STARTINGHANDS::Register(l);
+      RANGE::GenericRange g;
+      g.generate_range("top25%", 2);
+      if(g.get_range_masks() != r.top_combos(25)) Fail("Range top25%", "differs from Ranking::top_combos");
+      g.generate_range("top10-25%", 2);
+      if(g.get_range_masks() != r.band_combos(10, 25)) Fail("Range top10-25%", "differs from Ranking::band_combos");
+      g.generate_range("top1%|As", 2);   // AA, KK, QQ (1% = 13.3 combos, the boundary class is included): 3 + 6 + 6 without As
+      if(g.size() != 15) Fail("Range top1%|As", "got " + std::to_string(g.size()) + " combos");
+      g.generate_range("top1%,AKs", 2);
+      if(g.size() != 22) Fail("Range top1%,AKs", "got " + std::to_string(g.size()) + " combos");
+      for(std::string bad : {"top101%", "top30-20%"}) {
+        bool threw = false;
+        try { g.generate_range(bad, 2); } catch(std::runtime_error &) { threw = true; }
+        if(not threw) Fail("Range " + bad, "was accepted");
+      }
+      bool threw = false;
+      try { RANGE::GenericRange h; h.generate_range("top10%", 3); } catch(std::runtime_error &) { threw = true; }
+      if(not threw) Fail("Range top10% (3 cards)", "accepted without a registered ranking");
+      std::cout << "BruteForce: starting-hand ranking tests passed\n";
+    }
+
     inline void RunBruteForceTests(int ntries = 50000) {
       std::cout << "\n===============================================================\n";
       std::cout << "Running brute-force regression tests\n";
@@ -654,6 +716,7 @@ namespace TESTS {
       TestEquityAgainstExact();
       TestRangeCombos();
       TestStartingHands();
+      TestStartingHandRanking();
     }
   }
 }

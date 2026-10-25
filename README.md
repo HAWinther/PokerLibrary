@@ -44,6 +44,38 @@ The template parameters are the evaluator, the number of hole cards and the numb
 (e.g. `EvaluatorOmahaHighLow, 4, 5` or `EvaluatorBadugi, 4, 0` with `opt.n_drawing_rounds = 3` and one
 drawing strategy per player in `opt.strategies`).
 
+## Starting-hand rankings and top X% ranges
+
+`StartingHands.h` ranks every starting-hand class of a game by its equity against a random hand (or several),
+for any game: hold'em (169 classes), Omaha (16432), stud games by their first 3 cards, draw games with a strategy.
+
+```cpp
+#include "StartingHands.h"
+
+// Use a precomputed ranking ...
+auto holdem = STARTINGHANDS::LoadAndRegister("rankings/holdem.csv");
+holdem.print(std::cout, 20);                            // rank, hand, combos, equity, cumulative %
+std::cout << holdem.top_names(15) << "\n";              // "AA, KK, QQ, JJ, ..."
+auto combos = holdem.top_combos(25);                    // card masks of the top 25%
+
+// ... and use "top25%" in ranges and equity calculations
+auto r = EQUITY::CalculateRangeEquity<EvaluatorHighPoker, 2, 5>({"top10%", "top40%"}, "Kd7c2s");
+
+// Or compute a ranking (here: against 2 random opponents)
+STARTINGHANDS::RankingOptions opt;
+opt.opponents = 2;
+auto ranking = STARTINGHANDS::ComputeRanking<EvaluatorHighPoker, 2, 2, 5>(opt);
+```
+
+Precomputed rankings (equity vs 1 random hand) are in `rankings/`. The `rank_hands` tool computes and saves new ones:
+
+```sh
+./build/rank_hands holdem --trials 10000000 --out rankings/holdem.csv
+./build/rank_hands omaha --opponents 2 --trials 200000 --out rankings/omaha_3way.csv
+```
+
+Games: `holdem`, `omaha`, `omaha8`, `omaha5`, `stud`, `razz`, `stud8`, `badugi`.
+
 ## Building and running the tests
 
 ```sh
@@ -67,6 +99,7 @@ UndefinedBehaviorSanitizer. GitHub Actions runs GCC, Clang, the sanitizer build 
 | `EvaluatorOmaha.h`, `EvaluatorA5Lowball.h`, `Evaluator27Lowball.h`, `EvaluatorBadugi.h`, `EvaluatorHighLow.h` | the other games |
 | `Range.h`, `RANGES.md` | ranges and their syntax |
 | `Equity.h`, `Showdown.h` | the equity engine and pot splitting |
+| `StartingHands.h`, `rankings/`, `tools/rank_hands.cpp` | starting-hand rankings, precomputed rankings, the ranking tool |
 | `Game.h`, `Player.h`, `DrawingStrategy.h` | a simple game simulator and drawing strategies for draw games |
 | `Useful.h`, `Utils.h`, `CardCombos.h` | the original equity / probability functions and starting-hand searches |
 | `Tests.h`, `TestsBruteForce.h`, `tests/` | the tests |

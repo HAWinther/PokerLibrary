@@ -21,6 +21,7 @@
 #include "Showdown.h"
 #include "Utils.h"
 #include "CardCombos.h"
+#include "StartingHands.h"
 
 int second_translation_unit_check() {
   auto cards = CARDS::CreateCards("As Ks Qs Js Ts");
