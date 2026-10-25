@@ -52,8 +52,9 @@ for any game: hold'em (169 classes), Omaha (16432), stud games by their first 3 
 ```cpp
 #include "StartingHands.h"
 
-// Use a precomputed ranking ...
-auto holdem = STARTINGHANDS::LoadAndRegister("rankings/holdem.csv");
+// Read the ranking from the file, or compute and save it the first time (the computation then never reruns)
+auto holdem = STARTINGHANDS::LoadOrComputeRanking<EvaluatorHighPoker, 2, 2, 5>("rankings/holdem.csv");
+// (or just read a saved one: STARTINGHANDS::LoadAndRegister("rankings/holdem.csv"))
 holdem.print(std::cout, 20);                            // rank, hand, combos, equity, cumulative %
 std::cout << holdem.top_names(15) << "\n";              // "AA, KK, QQ, JJ, ..."
 auto combos = holdem.top_combos(25);                    // card masks of the top 25%

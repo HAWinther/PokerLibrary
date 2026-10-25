@@ -153,6 +153,8 @@ built from them at first use, in a few milliseconds):
 - `StartingHands.h`: ranks every starting-hand class of any game by equity against random hands
   (`ComputeRanking<Evaluator, start cards, hand cards, board cards>`), with save/load to CSV,
   `top(percent)`, `top_combos`, `band_combos`, `top_names` and three boundary rules.
+- `LoadOrComputeRanking<...>(path)`: reads the saved ranking if it matches the game, otherwise computes, saves and
+  registers it, so the computation only runs once.
 - Range syntax: `top25%` and `top10-25%` use the registered ranking for the hand size
   (`STARTINGHANDS::LoadAndRegister("rankings/holdem.csv")`).
 - `tools/rank_hands`: computes rankings for holdem, omaha, omaha8, omaha5, stud, razz, stud8 and badugi.

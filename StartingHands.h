@@ -341,6 +341,32 @@ namespace STARTINGHANDS {
     for(auto & h : r.hands) { sum += h.combos; h.cumulative = 100.0 * double(sum) / double(r.total_combos); }
     return r;
   }
+  //=====================================================================================
+  // Reads the ranking from `path` if the file exists and was made for the same game, cards and number of
+  // opponents; otherwise computes it, saves it to `path` and returns it. Either way it is registered for
+  // "topX%" ranges. So the (slow) computation only runs the first time:
+  //
+  //   auto r = STARTINGHANDS::LoadOrComputeRanking<EvaluatorHighPoker, 2, 2, 5>("rankings/holdem.csv");
+  //=====================================================================================
+  template<class EVALUATOR, int NCARDS_START, int NCARDS, int NCOMMUNITY>
+  Ranking LoadOrComputeRanking(const std::string & path, const RankingOptions & options = {}) {
+    if(std::ifstream(path).good()) {
+      Ranking r = Ranking::load(path);
+      const bool matches = r.game == EVALUATOR().get_name() and r.ncards_start == NCARDS_START and r.ncards == NCARDS
+        and r.ncommunity == NCOMMUNITY and r.opponents == options.opponents;
+      if(matches) {
+        Register(r);
+        return r;
+      }
+      if(options.progress)
+        std::cerr << "The ranking in " << path << " is for " << r.game << " (" << r.ncards_start << " of " << r.ncards
+                  << " cards, " << r.opponents << " opponent(s)); computing a new one\n";
+    }
+    Ranking r = ComputeRanking<EVALUATOR, NCARDS_START, NCARDS, NCOMMUNITY>(options);
+    r.save(path);
+    Register(r);
+    return r;
+  }
 }
 
 #endif

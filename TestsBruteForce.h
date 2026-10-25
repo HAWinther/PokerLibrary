@@ -684,6 +684,21 @@ namespace TESTS {
       if(l.hands.size() != r.hands.size() or l.top_combos(37) != r.top_combos(37) or l.hands[50].name != r.hands[50].name)
         Fail("Ranking", "save/load round trip");
 
+      // LoadOrComputeRanking: computes and saves the first time, reads the file the second time
+      {
+        const std::string cache = "starting_hand_ranking_cache_test.csv";
+        std::remove(cache.c_str());
+        STARTINGHANDS::RankingOptions quick = o;
+        quick.trials_per_hand = 2000;
+        auto first = STARTINGHANDS::LoadOrComputeRanking<EVALUATORS::HighPoker::EvaluatorHighPoker, 2, 2, 5>(cache, quick);
+        quick.seed = 999;   // a different seed would give a different ranking if it were recomputed
+        auto second = STARTINGHANDS::LoadOrComputeRanking<EVALUATORS::HighPoker::EvaluatorHighPoker, 2, 2, 5>(cache, quick);
+        std::remove(cache.c_str());
+        for(size_t i = 0; i < first.hands.size(); i++)
+          if(first.hands[i].hand != second.hands[i].hand or std::fabs(first.hands[i].equity - second.hands[i].equity) > 1e-9)
+            Fail("LoadOrComputeRanking", "the second call did not read the saved ranking");
+      }
+
       // Range syntax
       STARTINGHANDS::Register(l);
       RANGE::GenericRange g;
