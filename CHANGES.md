@@ -181,3 +181,15 @@ built from them at first use, in a few milliseconds):
   information sets, fourth street abstracted by equity buckets against the opponent's board
   (`data/razz4_equity.bin`); suit-based bring-in, best board acts first on 4th.
 - `tools/cfr_razz34`: solve, evaluate, query and play.
+
+# Full heads-up limit razz (3rd to 7th street)
+- `RazzFullMCCFR.h`: the whole game with betting on every street (big bets from fifth street), the
+  board-order rule for who acts first, and a card/betting abstraction for fifth to seventh street
+  (`LateEquityTable`, built from 100M simulated deals into `data/razz_late_equity.bin`). 9.1M information sets.
+- `MCCFR.h`: regret-based pruning (Pluribus-style; a 7-10x speedup on full razz), action-sampled
+  evaluation (`sample_actions`; seconds instead of minutes for big games), standard errors of the
+  best-response gains.
+- `tools/cfr_razz_full.cpp`: solve (with `--minutes` and `--resume`), evaluate, compare, query (any street),
+  play and selfplay.
+- A 1-billion-iteration solve (54 min on 2 cores) beats a 50M-iteration one by 0.023 small bets/hand; a
+  trained best response finds no gain against it. Details in CFR.md.

@@ -89,6 +89,15 @@ hand settled by equity) and let you query and play against the solution:
 ./build/cfr_razz play --strategy razz3.cfr
 ```
 
+`MCCFR.h` (Monte Carlo CFR with regret-based pruning) and `cfr_razz_full` solve **full heads-up limit razz**
+(betting on every street, card abstraction from fourth street on):
+
+```sh
+./build/cfr_razz_full solve --iterations 1000000000 --out razz.mccfr   # about an hour on 2 cores
+./build/cfr_razz_full query --strategy razz.mccfr --down A3 --up 2 --opp-up K
+./build/cfr_razz_full play --strategy razz.mccfr
+```
+
 See [CFR.md](CFR.md).
 
 ## Building and running the tests
@@ -117,7 +126,7 @@ UndefinedBehaviorSanitizer. GitHub Actions runs GCC, Clang, the sanitizer build 
 | `StartingHands.h`, `rankings/`, `tools/rank_hands.cpp` | starting-hand rankings, precomputed rankings, the ranking tool |
 | `Game.h`, `Player.h`, `DrawingStrategy.h` | a simple game simulator and drawing strategies for draw games |
 | `Useful.h`, `Utils.h`, `CardCombos.h` | the original equity / probability functions and starting-hand searches |
-| `CFR.h`, `CFRToyGames.h`, `RazzCFR.h`, `CFR.md`, `tools/cfr_razz.cpp`, `data/` | the CFR solver, Kuhn/Leduc, razz third street, the razz equity table |
+| `CFR.h`, `CFRToyGames.h`, `RazzCFR.h`, `MCCFR.h`, `MCCFRToyGames.h`, `RazzMCCFR.h`, `RazzFullMCCFR.h`, `CFR.md`, `tools/cfr_razz*.cpp`, `data/` | the CFR solvers, Kuhn/Leduc, razz (third street exact; 3rd+4th; all streets), the razz equity tables |
 | `Tests.h`, `TestsBruteForce.h`, `TestsCFR.h`, `tests/` | the tests |
 
 ## Tests
