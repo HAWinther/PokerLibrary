@@ -193,3 +193,10 @@ built from them at first use, in a few milliseconds):
   play and selfplay.
 - A 1-billion-iteration solve (54 min on 2 cores) beats a 50M-iteration one by 0.023 small bets/hand; a
   trained best response finds no gain against it. Details in CFR.md.
+
+# Measuring exploitability, and a finer razz abstraction
+- `BestResponse.h`: Monte Carlo best response by policy iteration (validated against an exact best response on
+  Leduc), any responder abstraction; `cfr_razz_full br`, and `compare` across abstractions.
+- Razz abstraction v2 (now the default): more buckets, made-low and dead-card features on 5th/6th street. Half
+  as exploitable as v1 at the same solve time, and +0.007 small bets/hand head-to-head. Details in CFR.md.
+- The explorer and trainer pages understand v2 exports (the JS engine was re-checked against C++).

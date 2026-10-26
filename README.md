@@ -93,7 +93,7 @@ hand settled by equity) and let you query and play against the solution:
 (betting on every street, card abstraction from fourth street on):
 
 ```sh
-./build/cfr_razz_full solve --iterations 1000000000 --out razz.mccfr   # about an hour on 2 cores
+./build/cfr_razz_full solve --minutes 110 --out razz.mccfr   # about 2 hours on 2 cores
 ./build/cfr_razz_full query --strategy razz.mccfr --down A3 --up 2 --opp-up K
 ./build/cfr_razz_full play --strategy razz.mccfr
 ```
