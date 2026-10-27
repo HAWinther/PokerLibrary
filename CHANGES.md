@@ -207,3 +207,9 @@ built from them at first use, in a few milliseconds):
   exploitable by about 0.49 small bets per seventh-street hand; the solve brings that to about 0.003.
 - The trainer and the explorer use it on seventh street.
 - Convergence experiments: discounting for the whole run is best (0.0124); no pruning on 7th street does not pay.
+
+# Sixth street solved on the fly
+- `RazzSubgame6.h` (and `SixthStreet` in `razz_engine.js`, checked against it): sixth and seventh street as one
+  exact subgame. The blueprint gives away about 0.43 small bets per sixth-street hand; 40-50 iterations bring that
+  to about 0.015. Both subgame solvers now use Discounted CFR.
+- The trainer and the explorer solve from sixth street on, in a Web Worker.
