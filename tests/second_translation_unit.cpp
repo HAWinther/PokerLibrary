@@ -30,6 +30,7 @@
 #include "RazzMCCFR.h"
 #include "RazzFullMCCFR.h"
 #include "BestResponse.h"
+#include "RazzSubgame.h"
 #include "TestsCFR.h"
 
 int second_translation_unit_check() {

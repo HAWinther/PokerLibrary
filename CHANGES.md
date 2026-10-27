@@ -200,3 +200,10 @@ built from them at first use, in a few milliseconds):
 - Razz abstraction v2 (now the default): more buckets, made-low and dead-card features on 5th/6th street. Half
   as exploitable as v1 at the same solve time, and +0.007 small bets/hand head-to-head. Details in CFR.md.
 - The explorer and trainer pages understand v2 exports (the JS engine was re-checked against C++).
+
+# Seventh street solved on the fly
+- `RazzSubgame.h`: seventh street as an exact subgame for both players' blueprint ranges (vector CFR+, exact card
+  removal); `razz_engine.js` has the same solver (checked against C++). The blueprint's seventh-street play is
+  exploitable by about 0.49 small bets per seventh-street hand; the solve brings that to about 0.003.
+- The trainer and the explorer use it on seventh street.
+- Convergence experiments: discounting for the whole run is best (0.0124); no pruning on 7th street does not pay.
