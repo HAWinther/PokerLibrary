@@ -33,6 +33,7 @@
 #include "RazzSubgame.h"
 #include "RazzSubgame6.h"
 #include "RazzMulti.h"
+#include "RazzMultiMCCFR.h"
 #include "TestsCFR.h"
 
 int second_translation_unit_check() {

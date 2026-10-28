@@ -15,7 +15,7 @@ option(POKER_WERROR "Treat compiler warnings in the tests as errors" OFF)
 option(POKER_BUILD_TOOLS "Build the command-line tools (rank_hands)" ${PROJECT_IS_TOP_LEVEL})
 
 if(POKER_BUILD_TOOLS)
-  foreach(tool rank_hands cfr_razz cfr_razz34 cfr_razz_full)
+  foreach(tool rank_hands cfr_razz cfr_razz34 cfr_razz_full cfr_razz3)
     add_executable(${tool} tools/${tool}.cpp)
     target_link_libraries(${tool} PRIVATE pokerlib)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
