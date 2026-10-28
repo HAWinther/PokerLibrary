@@ -32,6 +32,7 @@
 #include "BestResponse.h"
 #include "RazzSubgame.h"
 #include "RazzSubgame6.h"
+#include "RazzMulti.h"
 #include "TestsCFR.h"
 
 int second_translation_unit_check() {

@@ -9,6 +9,7 @@
 #include "EvaluatorHighLow.h"
 #include "TestsBruteForce.h"
 #include "TestsCFR.h"
+#include "TestsRazzMulti.h"
 
 namespace TESTS {
   // The brute-force tests take ~10 seconds at -O2; pass false to run only the fast hand-written tests
@@ -22,6 +23,7 @@ namespace TESTS {
     HighLow::TestEvaluatorArchie66();
     if(run_brute_force_tests) BruteForce::RunBruteForceTests();
     CFRTests::RunCFRTests();
+    RazzMultiTests::RunRazzMultiTests();
   }
 }
 
