@@ -213,3 +213,9 @@ built from them at first use, in a few milliseconds):
   exact subgame. The blueprint gives away about 0.43 small bets per sixth-street hand; 40-50 iterations bring that
   to about 0.015. Both subgame solvers now use Discounted CFR.
 - The trainer and the explorer solve from sixth street on, in a Web Worker.
+
+# Repository cleanup
+- The browser pages (trainer, hand explorer, third-street charts) and their JavaScript engine moved to their own
+  repository, razz_explorer; `tools/solve_razz.sh` exports to it and rebuilds its pages when it is next to this one.
+- `results/razz_v2_long_run/`: the log and the exploitability measurements of a 4-hour solve (11.2B iterations).
+- Strategy files go in `strategies/` (not tracked).

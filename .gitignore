@@ -10,3 +10,4 @@ run_tests
 .idea/
 *.cfr
 *.mccfr
+strategies/

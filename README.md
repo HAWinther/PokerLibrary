@@ -1,12 +1,30 @@
 # PokerLibrary
 
-A header-only C++20 library for poker hand evaluation, ranges and equity simulations.
+A header-only C++20 library for poker: hand evaluation for many games, ranges, equity, starting-hand rankings,
+and game-theory solvers (CFR) that compute and analyse strategies, with heads-up and three-handed limit razz
+as the worked example.
 
-- **Evaluators**: high poker (hold'em, stud, draw), Omaha (4-6 cards, high and 8-or-better low),
-  A-5 lowball (razz), 2-7 lowball, Badugi and hi/lo combinations (stud8, Archie, Dramaha).
-- **Ranges**: standard shorthand (`QQ+,A2s+,KQo`) plus a general syntax for any game (suit patterns `AxAyKxKy`,
-  spans `[65~T9]`, card classes, dead cards), expanded to all matching combos. See [RANGES.md](RANGES.md).
-- **Equity**: Monte Carlo equity of hands or ranges, with an optional fixed board, for any of the games.
+## What it can do
+
+- **Evaluate hands** in high poker (hold'em, stud, draw), Omaha (4-6 cards, high and 8-or-better low),
+  A-5 lowball (razz), 2-7 lowball, Badugi and hi/lo games (stud8, Archie, Dramaha), checked against brute force.
+- **Work with ranges**: standard shorthand (`QQ+,A2s+,KQo`), a general syntax for any game (suit patterns
+  `AxAyKxKy`, spans `[65~T9]`, card classes, dead cards) and top-X% ranges (`top25%`). See [RANGES.md](RANGES.md).
+- **Compute equity** of hands or ranges, exactly or by Monte Carlo, with or without a board, for any game.
+- **Rank starting hands** of any game by equity (precomputed rankings for hold'em, Omaha, stud, razz, stud8).
+- **Solve games with CFR** ([CFR.md](CFR.md)):
+  - an exact CFR+ solver (validated on Kuhn and Leduc poker), used for third-street razz;
+  - Monte Carlo CFR for large games (pruning, discounting, any number of players, lock-free multi-threading);
+  - **full heads-up limit razz**, all streets, with card abstractions (v1, v2, v3);
+  - **sixth and seventh street solved exactly on the fly** for the players' actual ranges (subgame solving);
+  - **three-handed limit razz** (rules for 2-7 players, a three-handed abstraction and solver);
+  - **measuring how good a strategy is**: a Monte Carlo best response (a lower bound on exploitability, also
+    across abstractions), head-to-head matches, and a breakdown of where a strategy loses.
+- **Tools** (`tools/`): solve, query, play against and evaluate razz strategies from the command line; long
+  solves with snapshots on a bigger machine (`tools/solve_razz.sh`).
+
+The browser trainer, hand explorer and third-street charts built on these strategies are in the companion
+repository **razz_explorer**.
 
 ## Using it
 
@@ -89,14 +107,29 @@ hand settled by equity) and let you query and play against the solution:
 ./build/cfr_razz play --strategy razz3.cfr
 ```
 
-`MCCFR.h` (Monte Carlo CFR with regret-based pruning) and `cfr_razz_full` solve **full heads-up limit razz**
-(betting on every street, card abstraction from fourth street on):
+`MCCFR.h` (Monte Carlo CFR with regret-based pruning and discounting) and `cfr_razz_full` solve **full heads-up
+limit razz** (betting on every street, card abstraction from fourth street on), measure the result and export it
+for the razz_explorer pages:
 
 ```sh
 ./build/cfr_razz_full solve --minutes 110 --out razz.mccfr   # about 2 hours on 2 cores
+./build/cfr_razz_full br --strategy razz.mccfr               # exploitability lower bound, and where it comes from
 ./build/cfr_razz_full query --strategy razz.mccfr --down A3 --up 2 --opp-up K
 ./build/cfr_razz_full play --strategy razz.mccfr
+./build/cfr_razz_full export-explorer --strategy razz.mccfr --dir ../razz_explorer/data/strategy
 ```
+
+`RazzSubgame.h` and `RazzSubgame6.h` solve seventh street, or sixth and seventh street, exactly for given ranges.
+`RazzMulti.h`, `RazzMultiMCCFR.h` and `cfr_razz3` do three-handed razz:
+
+```sh
+./build/cfr_razz3 solve --minutes 480 --out razz3way.mccfr
+./build/cfr_razz3 match --strategy razz3way.mccfr --vs callstation
+./build/cfr_razz3 play --strategy razz3way.mccfr              # you against two bots
+```
+
+Strategy files (`*.mccfr`, hundreds of MB) are not kept in git; `strategies/` is a place for them.
+`results/` has the logs of a long solve and its measurements.
 
 See [CFR.md](CFR.md).
 
@@ -126,8 +159,14 @@ UndefinedBehaviorSanitizer. GitHub Actions runs GCC, Clang, the sanitizer build 
 | `StartingHands.h`, `rankings/`, `tools/rank_hands.cpp` | starting-hand rankings, precomputed rankings, the ranking tool |
 | `Game.h`, `Player.h`, `DrawingStrategy.h` | a simple game simulator and drawing strategies for draw games |
 | `Useful.h`, `Utils.h`, `CardCombos.h` | the original equity / probability functions and starting-hand searches |
-| `CFR.h`, `CFRToyGames.h`, `RazzCFR.h`, `MCCFR.h`, `MCCFRToyGames.h`, `RazzMCCFR.h`, `RazzFullMCCFR.h`, `CFR.md`, `tools/cfr_razz*.cpp`, `data/` | the CFR solvers, Kuhn/Leduc, razz (third street exact; 3rd+4th; all streets), the razz equity tables |
-| `Tests.h`, `TestsBruteForce.h`, `TestsCFR.h`, `tests/` | the tests |
+| `CFR.h`, `CFRToyGames.h`, `MCCFR.h`, `MCCFRToyGames.h`, `CFR.md` | the CFR+ and Monte Carlo CFR solvers, Kuhn and Leduc poker |
+| `RazzCFR.h`, `RazzMCCFR.h`, `RazzFullMCCFR.h`, `data/` | heads-up razz: third street exact; 3rd+4th street; all streets (abstractions v1-v3); the razz equity tables |
+| `BestResponse.h` | Monte Carlo best response (exploitability lower bounds) and evaluation of strategies on states |
+| `RazzSubgame.h`, `RazzSubgame6.h` | seventh street, and sixth plus seventh street, solved exactly for given ranges |
+| `RazzMulti.h`, `RazzMultiMCCFR.h` | limit razz for 2-7 players (rules) and the three-handed abstraction |
+| `tools/cfr_razz.cpp`, `tools/cfr_razz34.cpp`, `tools/cfr_razz_full.cpp`, `tools/cfr_razz3.cpp`, `tools/solve_razz.sh` | the razz command-line tools and the long-solve script |
+| `results/` | logs of a 4-hour heads-up solve (11.2 billion iterations) and its exploitability measurements |
+| `Tests.h`, `TestsBruteForce.h`, `TestsCFR.h`, `TestsRazzMulti.h`, `tests/` | the tests |
 
 ## Tests
 
