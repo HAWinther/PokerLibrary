@@ -22,19 +22,6 @@
 #include "Utils.h"
 #include "CardCombos.h"
 #include "StartingHands.h"
-#include "CFR.h"
-#include "CFRToyGames.h"
-#include "RazzCFR.h"
-#include "MCCFR.h"
-#include "MCCFRToyGames.h"
-#include "RazzMCCFR.h"
-#include "RazzFullMCCFR.h"
-#include "BestResponse.h"
-#include "RazzSubgame.h"
-#include "RazzSubgame6.h"
-#include "RazzMulti.h"
-#include "RazzMultiMCCFR.h"
-#include "TestsCFR.h"
 
 int second_translation_unit_check() {
   auto cards = CARDS::CreateCards("As Ks Qs Js Ts");

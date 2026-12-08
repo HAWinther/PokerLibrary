@@ -8,6 +8,3 @@ run_tests
 .DS_Store
 .vscode/
 .idea/
-*.cfr
-*.mccfr
-strategies/
