@@ -1,0 +1,15 @@
+Poker Equity Lab JavaScript source
+
+Extract this ZIP into the directory that should contain local/.
+The complete project is then in local/PokerLibrary/javascript/.
+
+From that project folder, serve the UI with:
+  python3 -m http.server 8000 --directory dist
+Then open http://localhost:8000/
+
+Engine use: require("./dist/engine.js") in Node.js.
+Each tests/*.cjs file can be run with Node.js.
+See README.md, RANGES.md, ICM.md and BADUGI.md.
+
+Static range data is included; no generator needs to run to use the app.
+Third-party data attribution is included in dist/licenses/.

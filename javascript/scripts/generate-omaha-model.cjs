@@ -1,0 +1,11 @@
+const fs=require('node:fs'),path=require('node:path'),M=require('../dist/omaha-model.js');const source=process.argv[2];if(!source)throw Error('Pass Korttimestari checkout.');
+const cards=s=>s.match(/../g).map(c=>'shdc'.indexOf(c[1])*13+'23456789TJQKA'.indexOf(c[0]));
+function fit(files){const size=M.features([0,1,2,3]).length,A=Array.from({length:size},()=>Array(size+1).fill(0));let count=0;
+ for(const file of files){const rows=JSON.parse(fs.readFileSync(path.join(source,'data',file))).hands;for(const row of rows){const x=M.features(cards(row.key)),y=row.equity/100,w=row.combos;for(let i=0;i<size;i++){for(let j=0;j<size;j++)A[i][j]+=w*x[i]*x[j];A[i][size]+=w*x[i]*y;}count++;}}
+ for(let i=1;i<size;i++)A[i][i]+=10;
+ for(let i=0;i<size;i++){let p=i;for(let j=i+1;j<size;j++)if(Math.abs(A[j][i])>Math.abs(A[p][i]))p=j;[A[i],A[p]]=[A[p],A[i]];const d=A[i][i];for(let j=i;j<=size;j++)A[i][j]/=d;for(let k=0;k<size;k++)if(k!==i){const m=A[k][i];for(let j=i;j<=size;j++)A[k][j]-=m*A[i][j];}}
+ return{weights:A.map(r=>r[size]),trainingClasses:count};}
+const high=fit(['preflop-omaha-2max-exact.json','preflop-omaha5-2max-hybrid.json']),low=fit(['preflop-omahahilo-2max-exact.json']),data={source:'Korttimestari equity data, (c) 2026 Riku; CC BY 4.0',url:'https://github.com/rikuxi/korttimestari',licenseUrl:'https://creativecommons.org/licenses/by/4.0/',method:'Structural ridge regression; extrapolated to larger hands, NOT an equity table or PPT/GTO order',referenceSamples:250000,models:{}};
+let seed=450023;function random(){seed=(seed+0x6D2B79F5)>>>0;let t=seed;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;}
+for(const [game,n,fit] of [['omaha5_hilo',5,low],['omaha6',6,high],['omaha6_hilo',6,low]]){const hist=Array(10001).fill(0);for(let t=0;t<data.referenceSamples;t++){const d=Array.from({length:52},(_,i)=>i);for(let i=0;i<n;i++){const j=i+Math.floor(random()*(52-i));[d[i],d[j]]=[d[j],d[i]];}hist[Math.round(M.score(d.slice(0,n),fit.weights)*10000)]++;}data.models[game]={...fit,n,histogram:hist.map((count,bin)=>[bin,count]).filter(r=>r[1])};console.log('Calibrated',game);}
+fs.writeFileSync('dist/omaha-model-order.js','(function(r){const data='+JSON.stringify(data)+';r.OmahaModelOrder=data;if(typeof module!=="undefined")module.exports=data;})(typeof self!=="undefined"?self:globalThis);\n');
